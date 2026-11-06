@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit Logs · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="audit" data-title="Audit Logs" data-subtitle="Append-only trail of logins, data changes, backups, recoveries, imports and AI queries">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="card">
+        <div class="inline">
+          <div class="field"><label>Operation</label><select id="op"><option value="">All</option></select></div>
+          <div class="field"><label>User</label><input id="user" placeholder="username"></div>
+          <div class="field"><label>Status</label><select id="status"><option value="">All</option><option>SUCCESS</option><option>FAILED</option><option>DENIED</option></select></div>
+          <div class="field"><label>From</label><input id="from" type="date"></div>
+          <div class="field"><label>To</label><input id="to" type="date"></div>
+          <button class="btn primary" id="applyBtn">Filter</button>
+          <button class="btn" id="resetBtn">Reset</button>
+        </div>
+      </div>
+      <div class="card section"><div id="list"></div><div id="pager"></div></div>
+      <p class="muted section">The application account can only INSERT into <code>AUDIT_LOGS</code> (no UPDATE/DELETE when running
+        as ARG_APP). Passwords, tokens and API keys are never written to the log.</p>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/audit.js"></script>
+</body>
+</html>

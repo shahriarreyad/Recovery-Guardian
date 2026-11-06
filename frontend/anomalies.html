@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anomaly Detection · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="anomalies" data-title="Anomaly Detection" data-subtitle="Rule-based detection of mass deletes, mass updates, failed logins and backup failures">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="card">
+        <div class="card-head"><h2>Detection rules</h2>
+          <div class="actions"><a class="btn sm" href="/settings.html">Edit thresholds</a>
+            <button class="btn primary" id="scanBtn" data-role="DBA">Run scan now</button></div></div>
+        <div class="grid three" id="rules"></div>
+        <p class="muted section">The scanner runs automatically every minute. Bulk operations from dataset imports
+          (<code>IMPORT:*</code>) and snapshot restores (<code>ARG_RESTORE:*</code>) are excluded. Thresholds trade off false
+          positives (legitimate bulk maintenance gets flagged) against false negatives (small harmful deletes stay below the threshold).</p>
+      </div>
+
+      <div class="card section">
+        <div class="card-head"><h2>Alerts</h2>
+          <div class="actions">
+            <select id="fStatus" style="width:auto"><option value="">All statuses</option><option selected>OPEN</option><option>ACKNOWLEDGED</option><option>RESOLVED</option></select>
+            <select id="fSeverity" style="width:auto"><option value="">All severities</option><option>CRITICAL</option><option>WARNING</option><option>INFO</option></select>
+            <button class="btn" id="reloadBtn">↻</button>
+          </div></div>
+        <div id="alerts"></div><div id="pager"></div>
+      </div>
+
+      <div class="grid two section">
+        <div class="card"><h2>Changes in the last 24 hours</h2><div id="changes"></div></div>
+        <div class="card" id="demoCard" hidden>
+          <h2>Incident simulator <span class="badge warn">DEMO_MODE</span></h2>
+          <p class="muted">Performs real DML on Oracle so you can demonstrate detection and recovery. Use only on a test database.</p>
+          <div class="inline">
+            <div class="field"><label>Table</label><select id="dTable"><option>ENROLLMENTS</option><option>PAYMENTS</option><option>STUDENT_PERFORMANCE</option></select></div>
+            <div class="field"><label>Rows</label><input id="dCount" type="number" value="300" min="1" max="5000" style="width:110px"></div>
+            <button class="btn danger" id="dDelete">Mass delete</button>
+            <button class="btn danger" id="dUpdate">Mass update payments</button>
+          </div>
+          <div class="inline section">
+            <div class="field"><label>Backup ID</label><input id="dBackup" type="number" style="width:110px"></div>
+            <button class="btn danger" id="dCorrupt">Corrupt backup file</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/anomalies.js"></script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dataset Management · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/dataset.css">
+</head>
+<body data-page="dataset-management" data-title="Dataset Management" data-subtitle="Upload manually downloaded CSV/XLSX datasets, map columns and import them into Oracle">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="tabs" id="tabs">
+        <button class="tab active" data-tab="wizard">Upload &amp; Import</button>
+        <button class="tab" data-tab="files">Uploaded Datasets</button>
+        <button class="tab" data-tab="history">Import History</button>
+        <button class="tab" data-tab="schemas">Oracle Sample Schemas</button>
+      </div>
+
+      <!-- ===== Wizard ===== -->
+      <div data-panel="wizard">
+        <div class="steps">
+          <div class="step active" data-step="1"><b>Step 1</b>Upload file</div>
+          <div class="step" data-step="2"><b>Step 2</b>Preview &amp; target</div>
+          <div class="step" data-step="3"><b>Step 3</b>Map columns</div>
+          <div class="step" data-step="4"><b>Step 4</b>Validate &amp; import</div>
+        </div>
+
+        <div class="card" data-wstep="1">
+          <h2>Upload a dataset</h2>
+          <p class="muted">Download the dataset yourself (Kaggle, Mendeley, GitHub…) and upload it here. Accepted: <b>.csv</b> and
+            <b>.xlsx</b>, up to <span id="maxMb">20</span> MB. The file content is checked (not just the extension) and stored under a random name.
+            SQL scripts are never executed - use the <i>Oracle Sample Schemas</i> tab for those.</p>
+          <div class="dropzone" id="drop">
+            <div>Drag a file here, or choose one</div>
+            <input type="file" id="file" accept=".csv,.xlsx">
+          </div>
+          <div class="form-grid section">
+            <div class="field"><label for="sourceName">Source / description</label><input id="sourceName" maxlength="100" placeholder="e.g. Kaggle Students Performance"></div>
+            <div class="field"><label for="sheet">Excel sheet (optional)</label><input id="sheet" maxlength="100" placeholder="first sheet if empty"></div>
+          </div>
+          <button class="btn primary" id="uploadBtn" data-role="DBA">⇪ Upload &amp; preview</button>
+        </div>
+
+        <div class="card" data-wstep="2" hidden>
+          <div class="card-head"><h2 id="pvTitle">Preview</h2><button class="btn sm" data-goto="1">← Upload another</button></div>
+          <div id="pvStats"></div>
+          <div id="pvWarnings"></div>
+          <h3 class="section">Columns</h3><div id="pvColumns"></div>
+          <h3 class="section">First 10 records</h3><div id="pvRows"></div>
+          <div class="inline section" data-role="DBA">
+            <div class="field"><label for="target">Oracle target table</label><select id="target"></select></div>
+            <div class="field"><label for="dateOrder">Date format in file</label>
+              <select id="dateOrder"><option value="YMD">YYYY-MM-DD</option><option value="DMY">DD/MM/YYYY</option><option value="MDY">MM/DD/YYYY</option></select></div>
+            <button class="btn primary" id="suggestBtn">Suggest column mapping →</button>
+          </div>
+          <div class="muted" id="targetHelp"></div>
+        </div>
+
+        <div class="card" data-wstep="3" hidden>
+          <div class="card-head"><h2 id="mapTitle">Map columns</h2><span id="compat"></span></div>
+          <div id="reqCols"></div>
+          <div class="section map-table" id="mapTable"></div>
+          <div class="actions section">
+            <button class="btn" data-goto="2">← Back</button>
+            <button class="btn primary" id="validateBtn">Save mapping &amp; validate →</button>
+          </div>
+        </div>
+
+        <div class="card" data-wstep="4" hidden>
+          <div class="card-head"><h2>Validation result</h2><button class="btn sm" data-goto="3">← Edit mapping</button></div>
+          <div id="valSummary"></div>
+          <div id="valErrors" class="section"></div>
+          <h3 class="section">Import mode</h3>
+          <label class="check"><input type="radio" name="mode" value="STRICT" checked> <b>Strict</b> - import only if every row is valid (otherwise nothing is imported)</label>
+          <label class="check" style="margin-top:6px"><input type="radio" name="mode" value="VALID_ROWS_ONLY"> <b>Valid rows only</b> - import valid rows, record the rest as errors</label>
+          <label class="check section"><input type="checkbox" checked disabled> A <b>PRE_IMPORT backup</b> is created automatically before importing</label>
+          <label class="check" style="margin-top:6px"><input type="checkbox" id="confirmChk"> I have reviewed the mapping and want to write these rows to Oracle</label>
+          <div class="actions section"><button class="btn primary" id="importBtn" disabled>Import into Oracle</button></div>
+          <div id="importResult" class="section"></div>
+        </div>
+      </div>
+
+      <!-- ===== Files ===== -->
+      <div data-panel="files" hidden><div class="card"><div class="card-head"><h2>Uploaded datasets</h2><button class="btn sm" id="reloadFiles">↻</button></div><div id="files"></div></div></div>
+
+      <!-- ===== History ===== -->
+      <div data-panel="history" hidden><div class="card"><div class="card-head"><h2>Import history</h2><button class="btn sm" id="reloadHistory">↻</button></div><div id="history"></div><div id="historyPager"></div></div>
+        <p class="muted section">Imported rows carry <code>SOURCE_IMPORT_ID</code>, are included in every snapshot backup, and can be
+          restored or reverted. Reverting is blocked when other records depend on the imported rows (no cascade).</p></div>
+
+      <!-- ===== Sample schemas ===== -->
+      <div data-panel="schemas" hidden>
+        <div class="grid two">
+          <div class="card guide">
+            <h2>Guided installation: Oracle sample schemas</h2>
+            <p class="muted">Sample schemas (HR, CO, SH …) are SQL scripts. For safety this application <b>never executes uploaded SQL</b>.
+              Install them yourself into a <b>separate schema</b> on your development PDB:</p>
+            <ol>
+              <li>Download a release ZIP from <code>github.com/oracle-samples/db-sample-schemas</code> and extract it.</li>
+              <li>Read the README of the schema you want (e.g. <code>human_resources/</code>). Note the required Oracle version.</li>
+              <li>Open SQLcl or SQL*Plus as an administrator connected to your PDB, e.g.<br>
+                <code>sql system@localhost:1521/FREEPDB1</code></li>
+              <li>Run the installer from the extracted folder, e.g. <code>@hr_install.sql</code>, and answer its prompts
+                (password, tablespace). It creates the <code>HR</code> user and its tables.</li>
+              <li>Optional: let the app read it, e.g. <code>GRANT SELECT ON hr.employees TO arg_app;</code></li>
+              <li>Press <b>Check installation</b> to confirm which schemas are visible (read-only check).</li>
+              <li>To use their data here, export a table to CSV in SQL Developer and import it through the wizard.</li>
+            </ol>
+          </div>
+          <div class="card"><div class="card-head"><h2>Installation status</h2><button class="btn primary" id="checkSchemas">Check installation</button></div><div id="schemas" class="muted">Not checked yet.</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/dataset.js"></script>
+</body>
+</html>

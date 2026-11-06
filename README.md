@@ -1,0 +1,105 @@
+# Oracle AI Recovery Guardian
+
+**An Intelligent Database Backup, Anomaly Detection and Snapshot-Based Recovery Management System
+(with an optional Oracle RMAN Point-in-Time Recovery extension).**
+Final Year Project - Department of CSE, Daffodil International University.
+
+> **Honest scope.** The core system performs *application-level snapshot* backup and restore of
+> the University tables. It is **not** Oracle physical backup or RMAN point-in-time recovery.
+> True PITR is documented as a separate, optional lab in [docs/rman_pitr_lab.md](docs/rman_pitr_lab.md).
+
+## Features
+
+| Module | What it does |
+|---|---|
+| Authentication | scrypt password hashes, sessions, CSRF, roles (SUPER_ADMIN / DBA / VIEWER), lockout |
+| Dashboard | live Oracle statistics, activity charts, backup outcomes, alerts, recoveries |
+| Database Explorer | whitelist-driven CRUD with bind variables, FK-safe deletes, audit |
+| Backup Management | read-consistent snapshots (`SET TRANSACTION READ ONLY`), JSONL.gz files, SHA-256, schedule, download |
+| Integrity verification | VERIFIED / CORRUPTED / MISSING / VERIFY_FAILED, immutable checksums (trigger) |
+| Recovery Preview & Restore | row-level diff, one-time token, typed confirmation + password, safety backup, single transaction, checksum + FK verification |
+| Recovery Timeline | snapshots, alerts and recoveries on one axis; nearest valid snapshot for any timestamp |
+| Anomaly Detection | trigger-based change log; mass delete/update, failed logins, backup failure streak, stale backup, change spike |
+| AI Recovery Assistant | Gemini over read-only metadata; backend validation of every recommendation; offline fallback |
+| Email notifications | SMTP or Resend; per-admin preferences; notification log |
+| Dataset Management | manual CSV/XLSX upload, content validation, profiling, column mapping, validation, transactional import, revert |
+| Audit trail | append-only log of every security-relevant action |
+
+## Project structure
+
+```
+app.py                Flask entry point (serves frontend/ and the REST API)
+config.py             environment configuration (.env)
+data/                 users.sql, schema.sql, grants.sql, drop_all.sql, validation.sql, seed*.sql, dataset/
+frontend/             11 HTML pages, css/, js/, vendor/chart.umd.min.js (Chart.js 4.4.1, offline)
+src/api/              REST blueprints
+src/auth/             authentication and role checks
+src/database/         pool, error mapping, table registry (whitelist), repository, binds, SQL splitter
+src/backup/           snapshot writer, integrity, scheduler
+src/recovery/         preview (diff), restore, timeline
+src/monitoring/       audit, alerts, anomaly rules, settings, dashboard
+src/ai/               context builder, Gemini client, validator, fallback
+src/dataset/          storage, validator, preview, mapper, importer
+src/notifications/    mailer
+scripts/              init_db, create_admin, generate_dataset, load_dataset, simulate_workload, run_experiments
+tests/                unit tests (no DB) + destructive Oracle integration tests (opt-in)
+docs/                 RMAN lab, experiments, dataset documentation
+```
+
+## Setup (Windows)
+
+1. **Install Python 3.11+** from python.org (tick "Add python.exe to PATH").
+2. **Install Oracle Database Free** (23ai/26ai, or 21c XE) for Windows. Remember the SYS/SYSTEM password.
+   The pluggable database is usually `FREEPDB1` (21c XE: `XEPDB1`). Check with `lsnrctl status`.
+3. **Create the database users** (edit the passwords first):
+   ```powershell
+   sql system@localhost:1521/FREEPDB1 "@data/users.sql"      # SQLcl, or use SQL Developer
+   ```
+4. **Python environment**
+   ```powershell
+   python -m venv venv
+   .\venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   copy .env.example .env      # then edit ORACLE_PASSWORD, SECRET_KEY, ...
+   ```
+5. **Create the schema, an admin and the dataset**
+   ```powershell
+   python scripts/init_db.py
+   python scripts/create_admin.py --username admin --email you@example.com --role SUPER_ADMIN
+   python scripts/generate_dataset.py --size medium --seed 42
+   python scripts/load_dataset.py --size medium
+   python scripts/init_db.py --validate
+   ```
+6. **Run**
+   ```powershell
+   python app.py      # open http://127.0.0.1:5000
+   ```
+
+### Level 2 hardening (least privilege)
+Run `python scripts/init_db.py --grants`, then in `.env` set `ORACLE_USER=arg_app`,
+`ORACLE_PASSWORD=<arg_app password>`, `ORACLE_SCHEMA=ARG_OWNER`. The app then has no DDL rights
+and cannot update or delete audit logs. (`load_dataset.py` and `init_db.py` must still run as the owner.)
+
+### Optional
+* **Gemini:** set `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`). Without a key the assistant uses the rule-based fallback.
+* **Email:** `MAIL_PROVIDER=smtp` with a Gmail App Password, or `MAIL_PROVIDER=resend` with `RESEND_API_KEY`.
+* **Demo:** `DEMO_MODE=true` enables the incident simulator on the Anomaly page (test database only).
+
+## Tests
+
+```powershell
+pytest -q                                         # unit + API smoke tests, no Oracle needed
+$env:ARG_TEST_ORACLE="1"; pytest tests/test_integration_oracle.py -v   # DESTRUCTIVE, test schema only
+```
+
+## Experiments
+See [docs/experiments.md](docs/experiments.md). Never copy numbers into the report that you did not measure yourself.
+
+## Security summary
+Bind variables everywhere; table/column names only from `src/database/table_registry.py`; CSRF on
+all state-changing requests; HttpOnly SameSite cookies; strict Content-Security-Policy; secrets only
+in `.env`; backup and upload folders are never served; uploaded SQL is never executed; the AI has no
+database access; every destructive operation requires explicit confirmation and creates a safety backup.
+
+## Dataset credits
+The University data is synthetic. External datasets must be downloaded manually and cited with their licences (see [docs/dataset.md](docs/dataset.md)).

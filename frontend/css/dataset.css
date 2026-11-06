@@ -1,0 +1,20 @@
+/* Dataset Management wizard */
+.steps { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.step { flex: 1; min-width: 150px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-3); font-size: .85rem; }
+.step b { display: block; color: var(--text-2); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+.step.active { border-color: var(--cyan); color: var(--text); box-shadow: 0 0 0 3px rgba(34, 211, 238, .12); }
+.step.done { border-color: rgba(16, 185, 129, .5); color: var(--text-2); }
+.step.done b::after { content: " ✓"; color: var(--green); }
+.dropzone { border: 2px dashed var(--border); border-radius: 12px; padding: 28px; text-align: center; background: var(--bg-2); transition: border-color .15s; }
+.dropzone.drag { border-color: var(--cyan); background: rgba(34, 211, 238, .05); }
+.dropzone input[type=file] { max-width: 360px; margin: 10px auto 0; }
+.map-table select { min-width: 170px; }
+.conf { font-variant-numeric: tabular-nums; }
+.conf.high { color: #6ee7b7; } .conf.mid { color: #fcd34d; } .conf.low { color: #fca5a5; }
+.req-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.stat { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.stat .k { color: var(--text-2); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+.stat .v { font-size: 1.15rem; font-weight: 600; }
+.guide ol { padding-left: 20px; }
+.guide li { margin-bottom: 8px; }

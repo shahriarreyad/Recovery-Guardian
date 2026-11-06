@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backup Management · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="backups" data-title="Backup Management" data-subtitle="Consistent application-level snapshots with SHA-256 integrity verification">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="notice">These are <b>logical snapshots</b> of the application tables, read inside one Oracle
+        <code>READ ONLY</code> transaction so every table reflects the same moment. They are not Oracle physical (RMAN) backups.</div>
+
+      <div class="grid kpi section" id="stats"></div>
+
+      <div class="grid two section">
+        <div class="card" data-role="DBA">
+          <h2>Create a manual backup</h2>
+          <div class="inline">
+            <div class="field" style="flex:1"><label for="label">Label (optional)</label><input id="label" maxlength="100" placeholder="e.g. Before grade upload"></div>
+            <button class="btn primary" id="createBtn">⛁ Create backup</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Schedule</h2><span id="schedStatus"></span></div>
+          <div class="inline">
+            <div class="field"><label for="interval">Backup every (minutes, 0 = off)</label><input id="interval" type="number" min="0" max="10080"></div>
+            <div class="field"><label for="verifyInterval">Verify all every (minutes, 0 = off)</label><input id="verifyInterval" type="number" min="0" max="10080"></div>
+            <button class="btn" id="saveSched" data-role="DBA">Save</button>
+          </div>
+          <div class="muted section" id="nextRuns"></div>
+        </div>
+      </div>
+
+      <div class="card section">
+        <div class="card-head"><h2>Backup history</h2>
+          <div class="actions">
+            <select id="statusFilter" style="width:auto"><option value="">All statuses</option><option>SUCCESS</option><option>FAILED</option><option>RUNNING</option></select>
+            <button class="btn" id="reloadBtn">↻ Reload</button>
+            <button class="btn cyan" id="verifyAllBtn" data-role="DBA">✔ Verify all</button>
+          </div>
+        </div>
+        <div id="list"></div><div id="pager"></div>
+      </div>
+      <p class="muted section">A matching checksum proves the file has not changed since it was written. It does not by itself
+        guarantee a successful restore, so the restore also re-checks per-table checksums and verifies the data before committing.</p>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/backups.js"></script>
+</body>
+</html>

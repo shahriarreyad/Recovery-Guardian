@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Oracle AI Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body>
+  <div class="login-page">
+    <form class="login-card" id="loginForm" novalidate>
+      <div class="brand"><div class="brand-logo">RG</div>
+        <div class="brand-name">Oracle AI Recovery Guardian<small>Backup · Anomaly Detection · Snapshot Recovery</small></div></div>
+      <h2>Administrator sign in</h2>
+      <p class="muted">Access is restricted to authorised database administrators. All actions are audited.</p>
+      <div class="field"><label for="username">Username</label><input id="username" autocomplete="username" required maxlength="40"></div>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+      <div id="loginError" class="error-box" hidden></div>
+      <button class="btn primary" id="loginBtn" type="submit" style="width:100%;margin-top:10px">Sign in</button>
+      <p class="muted" style="margin-top:16px;font-size:.78rem">First time? Create an admin with
+        <code>python scripts/create_admin.py</code>.</p>
+    </form>
+  </div>
+  <div id="toasts" class="toasts"></div>
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="dashboard" data-title="Database Dashboard" data-subtitle="Live status of the Oracle university database and its recovery points">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="card-head">
+        <span class="muted" id="updatedAt"></span>
+        <div class="actions">
+          <button class="btn" id="refreshBtn">↻ Refresh</button>
+          <button class="btn primary" id="quickBackup" data-role="DBA">⛁ Create backup now</button>
+        </div>
+      </div>
+      <div id="dbError"></div>
+      <div class="grid kpi" id="kpis"><div class="loading">Loading statistics…</div></div>
+
+      <div class="grid two section">
+        <div class="card"><div class="card-head"><h2>Database activity</h2>
+          <select id="days" style="width:auto"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select></div>
+          <div class="chart-box"><canvas id="activityChart"></canvas></div></div>
+        <div class="card"><div class="card-head"><h2>Records per table</h2></div>
+          <div class="chart-box"><canvas id="tableChart"></canvas></div></div>
+      </div>
+
+      <div class="grid three section">
+        <div class="card"><div class="card-head"><h2>Backup outcomes</h2></div>
+          <div class="chart-box"><canvas id="backupChart"></canvas></div></div>
+        <div class="card"><div class="card-head"><h2>Active alerts</h2><a href="/anomalies.html">View all →</a></div>
+          <ul class="list" id="alertList"></ul></div>
+        <div class="card"><div class="card-head"><h2>Recent recoveries</h2><a href="/recovery-preview.html">Recovery →</a></div>
+          <ul class="list" id="recoveryList"></ul></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/dashboard.js"></script>
+</body>
+</html>

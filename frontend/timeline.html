@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recovery Timeline · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="timeline" data-title="Interactive Recovery Timeline" data-subtitle="Stored snapshots, incidents and recoveries on one time axis">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="notice">Recovery is available <b>only to stored snapshots</b>, not to arbitrary timestamps. Pick a time and the
+        system shows the nearest valid snapshot taken at or before it. True arbitrary point-in-time recovery needs Oracle RMAN
+        with archived redo logs (see <code>docs/rman_pitr_lab.md</code>).</div>
+
+      <div class="card section">
+        <div class="card-head">
+          <div class="inline">
+            <div class="field"><label for="from">From</label><input id="from" type="datetime-local"></div>
+            <div class="field"><label for="to">To</label><input id="to" type="datetime-local"></div>
+            <button class="btn" id="applyRange">Apply</button>
+          </div>
+          <div class="pill-row"><span class="pill" data-range="1">24 h</span><span class="pill" data-range="7">7 days</span><span class="pill" data-range="30">30 days</span></div>
+        </div>
+        <div class="chart-box tall"><canvas id="timelineChart"></canvas></div>
+        <p class="muted">● snapshot (green = verified, amber = unverified, red = failed/corrupted) · ▲ alert · ◆ recovery. Click a snapshot to inspect it.</p>
+      </div>
+
+      <div class="grid two section">
+        <div class="card">
+          <h2>Inspect a point in time</h2>
+          <div class="inline">
+            <div class="field" style="flex:1"><label for="ts">Timestamp</label><input id="ts" type="datetime-local"></div>
+            <button class="btn primary" id="inspectBtn">Find nearest snapshot</button>
+          </div>
+          <div id="nearest" class="section"></div>
+        </div>
+        <div class="card"><h2>Changes since that snapshot</h2><div id="changes" class="muted">Select a time or a snapshot.</div></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/timeline.js"></script>
+</body>
+</html>

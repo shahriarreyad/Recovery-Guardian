@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recovery Preview · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="recovery-preview" data-title="Recovery Preview & Restore" data-subtitle="See exactly what changes before restoring a verified snapshot">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="notice">This is <b>application-level snapshot recovery</b>: the seven university tables are replaced, in one
+        transaction, by the rows stored in the chosen snapshot. It is <b>not</b> Oracle RMAN point-in-time recovery.
+        A safety backup is created automatically before every restore, and nothing is restored without your explicit confirmation.</div>
+
+      <div class="card section" data-role="DBA">
+        <h2>1 · Choose a snapshot</h2>
+        <div class="inline">
+          <div class="field" style="flex:1"><label for="backupSel">Successful backup</label><select id="backupSel"></select></div>
+          <button class="btn primary" id="previewBtn">Generate preview</button>
+        </div>
+      </div>
+
+      <div id="previewArea" class="section"></div>
+
+      <div class="card section">
+        <div class="card-head"><h2>Recovery history</h2><button class="btn sm" id="reloadJobs">↻ Reload</button></div>
+        <div id="jobs"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/recovery.js"></script>
+</body>
+</html>

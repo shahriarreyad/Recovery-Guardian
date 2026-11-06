@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Database Explorer · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="explorer" data-title="Database Explorer" data-subtitle="Browse and manage University records stored in Oracle (parameterised SQL, audited)">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="tabs" id="tableTabs"></div>
+      <div class="card">
+        <div class="card-head">
+          <div class="inline">
+            <div class="field"><label for="search">Search</label><input id="search" placeholder="Name, code, email, ID…" style="min-width:260px"></div>
+            <div class="field"><label for="pageSize">Rows</label>
+              <select id="pageSize"><option>10</option><option selected>20</option><option>50</option><option>100</option></select></div>
+          </div>
+          <div class="actions">
+            <button class="btn" id="reloadBtn">↻ Reload</button>
+            <button class="btn primary" id="addBtn" data-role="DBA">+ Add record</button>
+          </div>
+        </div>
+        <div id="tableArea"></div>
+        <div id="pager"></div>
+      </div>
+      <p class="muted section">Deleting a record that other records depend on is blocked by Oracle foreign keys (no cascade deletes).
+        Every change is written to <code>DATA_CHANGE_LOG</code> by triggers and to the audit trail.</p>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/explorer.js"></script>
+</body>
+</html>

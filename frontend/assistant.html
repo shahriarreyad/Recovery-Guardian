@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Recovery Assistant · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="assistant" data-title="AI Recovery Assistant" data-subtitle="Questions answered from read-only backup, alert and activity metadata">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(260px,1fr)">
+        <div class="card">
+          <div class="card-head"><h2>Conversation</h2><span id="mode"></span></div>
+          <div class="chat" id="chat"><div class="msg bot">Hello! Ask me about backups, suspicious activity, dataset imports or the safest recovery point.
+            I only read metadata - I cannot run SQL or restore anything.</div></div>
+          <form class="inline section" id="askForm">
+            <div class="field" style="flex:1"><input id="question" maxlength="500" placeholder="e.g. Which verified snapshot is suitable for recovery?" autocomplete="off"></div>
+            <button class="btn primary" id="askBtn" type="submit">Ask</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Suggested questions</h2>
+          <div class="pill-row" id="chips"></div>
+          <h3 class="section">How it works</h3>
+          <ol class="muted" style="padding-left:18px;margin:0">
+            <li>The backend runs fixed read-only queries and builds a JSON summary (no student names or emails).</li>
+            <li>Gemini answers only from that summary. If Gemini is unavailable, a rule-based fallback answers.</li>
+            <li>Any recommended backup is re-validated by the backend (exists, SUCCESS, not corrupted, before the incident).</li>
+            <li>Restores still require the Recovery Preview confirmation.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/assistant.js"></script>
+</body>
+</html>

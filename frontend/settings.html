@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Recovery Guardian</title>
+  <link rel="stylesheet" href="css/base.css">
+</head>
+<body data-page="settings" data-title="Settings" data-subtitle="Backup schedule, anomaly thresholds and email notification preferences">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="content">
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h2>System settings</h2><button class="btn primary" id="saveSettings" data-role="SUPER_ADMIN">Save settings</button></div>
+          <p class="muted" id="settingsNote"></p>
+          <div id="settings"></div>
+        </div>
+        <div>
+          <div class="card">
+            <div class="card-head"><h2>My email notifications</h2><button class="btn primary" id="savePrefs">Save</button></div>
+            <div id="prefs"></div>
+            <div class="actions section"><button class="btn cyan" id="testMail" data-role="DBA">Send test email</button><span class="muted" id="provider"></span></div>
+          </div>
+          <div class="card section"><h2>Environment</h2><dl class="kv" id="env"></dl>
+            <p class="muted section">Secrets (database password, API keys, SMTP password) live only in the server's <code>.env</code> file and are never sent to the browser.</p></div>
+        </div>
+      </div>
+      <div class="card section"><h2>Recent notifications</h2><div id="notifLog"></div></div>
+    </section>
+  </main>
+</div>
+<div id="toasts" class="toasts"></div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/settings.js"></script>
+</body>
+</html>
