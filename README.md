@@ -2,7 +2,45 @@
 
 **An Intelligent Database Backup, Anomaly Detection and Snapshot-Based Recovery Management System
 (with an optional Oracle RMAN Point-in-Time Recovery extension).**
-Final Year Project - Department of CSE, Daffodil International University.
+Database Management System course project (Section Re_A) - Department of CSE, Daffodil International University.
+Team: Rahat Shahriar Reyad (232-15-691), Anirban Roy Chowdhury Protik (232-15-816).
+Course teacher: Md. Hasanuzzaman Dipu, Assistant Professor.
+
+## Project Overview
+A web-based backup and recovery manager for an Oracle university database. It takes read-consistent
+snapshot backups with SHA-256 integrity checks, tracks every data change with triggers, detects mass
+deletions and other anomalies, previews exactly what a restore will change, and restores a verified
+snapshot in one transaction. An AI assistant answers recovery questions from read-only metadata.
+
+## Run Benchmark
+```powershell
+python scripts/run_experiments.py backup --runs 5 --label medium
+python scripts/run_experiments.py restore --runs 3 --delete-pct 10 --label medium --i-understand   # test DB only
+python scripts/run_experiments.py integrity --samples 20
+python scripts/run_experiments.py anomaly
+```
+
+## Run Live Demo
+```powershell
+python app.py        # http://127.0.0.1:5000
+```
+
+## Results
+Measured on AMD Ryzen 5 7535HS, 8 GB RAM, Oracle AI Database 26ai Free 23.26.3 (mean ± s.d.).
+
+| Dataset | Records | Backup (ms) | File (KB) | Restore (ms) | Correct restores |
+|---|---:|---:|---:|---:|---:|
+| Small | 640 | 29.2 ± 9.3 | 15.9 | 219 ± 131 | 3/3 |
+| Medium | 6,160 | 141.2 ± 8.1 | 138.3 | 1,093 ± 47 | 3/3 |
+| Large | 60,460 | 1,900.6 ± 465.7 | 1,366.1 | 10,109 ± 233 | 3/3 |
+
+| Evaluation | Result |
+|---|---|
+| Integrity verification (20 tampered copies) | 20/20 classified correctly |
+| Mass-delete detection, default thresholds (50 rows, 5 %) | P 0.720 · R 0.600 · F1 0.655 |
+| Mass-delete detection, tuned thresholds (20 rows, 1 %) | P 0.763 · R 0.967 · F1 0.853 |
+
+Anomaly results use labelled synthetic windows (see [docs/experiments.md](docs/experiments.md)).
 
 > **Honest scope.** The core system performs *application-level snapshot* backup and restore of
 > the University tables. It is **not** Oracle physical backup or RMAN point-in-time recovery.

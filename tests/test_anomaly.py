@@ -21,6 +21,15 @@ def test_backup_streak():
     assert not a.rule_backup_streak(["FAILED"], 2)
 
 
+def test_burst_start_ignores_earlier_single_changes():
+    from datetime import datetime, timedelta
+    t0 = datetime(2026, 11, 7, 2, 0, 0, 500000)
+    normal = [t0 - timedelta(seconds=70), t0 - timedelta(seconds=40)]      # ordinary deletes a minute earlier
+    burst = [t0 + timedelta(microseconds=i) for i in range(249)]            # one DELETE statement
+    assert a.burst_start(normal + burst) == t0
+    assert a.burst_start([]) is None
+
+
 def test_change_spike_needs_history():
     assert a.rule_change_spike(500, [10] * 5, 3, 20) == (False, None)
     spike, thr = a.rule_change_spike(500, [10, 12, 8, 11] * 10, 3, 20)

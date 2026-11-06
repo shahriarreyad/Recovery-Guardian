@@ -53,6 +53,36 @@ def _start_job(backup_type, admin_id, label):
         raise
 
 
+SNAPSHOT_ATTEMPTS = 3
+SNAPSHOT_RETRY_SECONDS = 3
+
+
+def _write_snapshot(job_id, backup_type, path):
+    """Read every table in ONE read-only transaction and write the JSONL.gz file."""
+    per_table = []
+    with get_connection(f"APP:backup:{job_id}") as conn:
+        with conn.cursor() as cur:
+            # Every following SELECT sees the database as of this moment.
+            cur.execute("SET TRANSACTION READ ONLY")
+            header = {"type": "header", "backup_id": job_id, "schema_version": reg.SCHEMA_VERSION,
+                      "created_at": datetime.now().isoformat(timespec="seconds"),
+                      "backup_type": backup_type, "tables": reg.TABLE_ORDER,
+                      "note": "Application-level logical snapshot (not an Oracle physical backup)"}
+            with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as out:
+                out.write(json.dumps(header, sort_keys=True) + "\n")
+                for table in reg.TABLE_ORDER:
+                    h = hashlib.sha256()
+                    n = 0
+                    for rec in snap.iter_table(cur, table):
+                        h.update(snap.canonical_line(rec).encode("utf-8") + b"\n")
+                        out.write(json.dumps({"t": table, "r": rec}, sort_keys=True,
+                                             separators=(",", ":"), ensure_ascii=False) + "\n")
+                        n += 1
+                    per_table.append({"table": table, "rows": n, "checksum": h.hexdigest()})
+        conn.commit()  # ends the read-only transaction
+    return per_table
+
+
 def create_backup(backup_type="MANUAL", user=None, label=None):
     if backup_type not in BACKUP_TYPES:
         raise AppError("VALIDATION_ERROR", "Invalid backup type.", 422)
@@ -67,26 +97,18 @@ def create_backup(backup_type="MANUAL", user=None, label=None):
         if Config.FAULT_INJECTION == "backup_write":
             raise OSError("Fault injection: simulated backup write failure")
 
-        with get_connection(f"APP:backup:{job_id}") as conn:
-            with conn.cursor() as cur:
-                # Every following SELECT sees the database as of this moment.
-                cur.execute("SET TRANSACTION READ ONLY")
-                header = {"type": "header", "backup_id": job_id, "schema_version": reg.SCHEMA_VERSION,
-                          "created_at": datetime.now().isoformat(timespec="seconds"),
-                          "backup_type": backup_type, "tables": reg.TABLE_ORDER,
-                          "note": "Application-level logical snapshot (not an Oracle physical backup)"}
-                with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as out:
-                    out.write(json.dumps(header, sort_keys=True) + "\n")
-                    for table in reg.TABLE_ORDER:
-                        h = hashlib.sha256()
-                        n = 0
-                        for rec in snap.iter_table(cur, table):
-                            h.update(snap.canonical_line(rec).encode("utf-8") + b"\n")
-                            out.write(json.dumps({"t": table, "r": rec}, sort_keys=True,
-                                                 separators=(",", ":"), ensure_ascii=False) + "\n")
-                            n += 1
-                        per_table.append({"table": table, "rows": n, "checksum": h.hexdigest()})
-            conn.commit()  # ends the read-only transaction
+        for attempt in range(1, SNAPSHOT_ATTEMPTS + 1):
+            try:
+                per_table = _write_snapshot(job_id, backup_type, path)
+                break
+            except oracledb.Error as exc:
+                # ORA-01466: a table was altered (DDL) after the read-only transaction began.
+                # Transient: wait for a newer SCN and take the snapshot again.
+                code = getattr(exc.args[0], "full_code", "")
+                if code != "ORA-01466" or attempt == SNAPSHOT_ATTEMPTS:
+                    raise
+                log.warning("Backup %s: ORA-01466 on attempt %d, retrying", job_id, attempt)
+                time.sleep(SNAPSHOT_RETRY_SECONDS)
 
         file_sha = snap.sha256_file(path)
         size = path.stat().st_size
@@ -118,7 +140,8 @@ def create_backup(backup_type="MANUAL", user=None, label=None):
         duration = int((time.perf_counter() - started) * 1000)
         if isinstance(exc, oracledb.Error):
             err = map_oracle_error(exc)
-            reason = f"{err.code}: {err.message}"
+            ora = getattr(exc.args[0], "full_code", "") if exc.args else ""
+            reason = f"{err.code} ({ora}): {err.message}" if ora else f"{err.code}: {err.message}"
         elif isinstance(exc, AppError):
             reason = f"{exc.code}: {exc.message}"
         else:

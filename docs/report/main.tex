@@ -1,0 +1,584 @@
+% =====================================================================
+%  Oracle AI Recovery Guardian -- IEEE two-column project report
+%  Compile on Overleaf: upload main.tex, references.bib and figures/,
+%  compiler = pdfLaTeX, main document = main.tex.
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.multipart,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+\newcommand{\tbl}[1]{\texttt{\detokenize{#1}}}
+
+\begin{document}
+
+\title{Oracle AI Recovery Guardian: Integrity-Verified Snapshot Backup, Anomaly Detection and Recovery Management for an Oracle Database}
+
+\author{
+\IEEEauthorblockN{Rahat Shahriar Reyad}
+\IEEEauthorblockA{ID: 232-15-691\\
+Department of CSE\\
+Daffodil International University\\
+Dhaka, Bangladesh}
+\and
+\IEEEauthorblockN{Anirban Roy Chowdhury Protik}
+\IEEEauthorblockA{ID: 232-15-816\\
+Department of CSE\\
+Daffodil International University\\
+Dhaka, Bangladesh}
+\and
+\IEEEauthorblockN{Supervised by: Md. Hasanuzzaman Dipu}
+\IEEEauthorblockA{Assistant Professor, Department of CSE\\
+Course: Database Management System\\
+Section: Re\_A\\
+Topic: Backup and Point-in-Time Recovery}
+}
+
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+A university database stores enrollments, results and payments that are expensive to lose. The most frequent threat is often not a hardware crash but a committed human mistake, such as a \tbl{DELETE} with the wrong filter, made worse by backups that nobody verifies and restores performed without knowing what they will change. This paper presents Oracle AI Recovery Guardian, a web-based backup and recovery manager built on Oracle AI Database 26ai Free with Flask and python-oracledb. The system reads logical snapshots inside one read-only transaction, protects every backup file and every table with SHA-256 checksums, previews the row-level effect of a restore, and applies it in a single transaction after taking a safety backup. Triggers record every data change in a log that feeds seven rule-based detectors, and a Gemini-based assistant proposes a recovery point that the backend re-validates. On synthetic university data of 640, 6,160 and 60,460 records, the largest set was restored in 10.1\,s, all nine test restores produced identical checksums with no orphan rows, 20 of 20 tampered backups were classified correctly, and mass-deletion detection reached an F1 score of 0.853 after threshold tuning.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Oracle Database, backup and recovery, read consistency, snapshot restore, point-in-time recovery, data integrity, SHA-256, anomaly detection, large language models
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Universities depend on their databases for day-to-day work. Course registration, grade publication and fee collection all read from and write to the same set of tables, and a single lost semester of enrollments can stop result processing for thousands of students. Database recovery is therefore an old and well-studied problem. H\"arder and Reuter classified failures into transaction, system and media failures and described how a recovery manager brings the database back to a consistent state \cite{harder1983principles}, while ARIES made write-ahead logging with redo and undo the standard technique in commercial systems \cite{mohan1992aries}. These methods, however, protect the database against failures of the \emph{system}. They do not help when a user commits a wrong statement. A command such as \tbl{DELETE FROM enrollments WHERE semester = 'Fall 2024'} is a valid, durable transaction; the log faithfully keeps the deletion, and in our own demonstration it silently removed 249 rows.
+
+Oracle offers Recovery Manager (RMAN) point-in-time recovery for exactly this case \cite{oracle_brug}, but it requires SYSDBA privileges, \tbl{ARCHIVELOG} mode and enough disk space for archived logs, and it rewinds the entire database or pluggable database rather than the affected tables. For a small department team or a student lab this is heavy. What usually happens instead is an irregular export that no one checks, a restore that is run without knowing which rows it will overwrite, and no warning at all when a large number of rows disappears.
+
+We address this gap with a lightweight recovery layer that runs next to the application. It takes read-consistent logical snapshots, proves that each snapshot is still intact before using it, shows the administrator exactly what a restore will change, and watches the change stream for suspicious bulk operations. The main contributions of this work are:
+\begin{itemize}
+\item A snapshot backup and restore pipeline for Oracle in which each backup is read in one read-only transaction, sealed with file-level and table-level SHA-256 checksums, and restored only after a preview, an explicit confirmation and a checksum re-verification that happens before the final \tbl{COMMIT}.
+\item A trigger-based change log (\tbl{DATA_CHANGE_LOG}) that also captures changes made outside the application, together with seven rule-based detectors whose mass-deletion rule is evaluated with precision and recall on labelled activity windows.
+\item An AI recovery assistant that only receives read-only metadata and whose recommended backup is checked again by deterministic backend rules, along with a measured evaluation of the whole system on three dataset sizes.
+\end{itemize}
+
+% =====================================================================
+\section{Research Questions}
+\label{sec:rq}
+
+The research questions in the course instruction guide were written for a different topic, so we formulated three questions that fit backup and recovery. Each one targets a property an administrator must be able to trust before relying on the tool.
+
+\noindent\textbf{RQ1 (Scalability).} How do backup time, backup size, preview time and restore time grow when the database grows from $10^2$ to $10^4$ order of magnitude records (640, 6,160 and 60,460 rows)? A recovery tool is only useful if a restore finishes within an acceptable downtime as data grows.
+
+\noindent\textbf{RQ2 (Correctness and integrity).} Does a snapshot restore reproduce the stored data exactly (identical per-table checksums) while preserving referential integrity (zero orphan rows), and does SHA-256 verification classify intact, modified, truncated and missing backup files correctly? A fast restore that brings back wrong or broken data is worse than no restore.
+
+\noindent\textbf{RQ3 (Detection quality).} What precision and recall does rule-based mass-deletion detection achieve on labelled activity windows, and how do the thresholds trade false positives against false negatives? Early detection shortens the time between a mistake and its repair, but too many false alarms lead administrators to ignore warnings.
+
+% =====================================================================
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Recovery foundations.} H\"arder and Reuter \cite{harder1983principles} introduced much of the vocabulary still used today, including the materialized database, update propagation strategies and checkpoints. ARIES \cite{mohan1992aries} combined write-ahead logging, fine-granularity locking and partial rollbacks into a redo/undo algorithm that most commercial engines follow. Both operate inside the storage engine and replay the log. Our system works one level higher: it does not touch the log at all and restores application tables from logical snapshots, which is why it can undo a committed user error but cannot recover to an arbitrary instant between two snapshots.
+
+\textbf{Read consistency.} Berenson et al.\ \cite{berenson1995critique} showed that the ANSI isolation levels are ambiguous and defined snapshot isolation, in which a transaction reads a consistent version of the database as of its start. Our backup depends on this idea: Oracle's multi-version read consistency inside a \tbl{SET TRANSACTION READ ONLY} transaction guarantees that all seven tables in a snapshot belong to the same moment, even while other sessions keep writing.
+
+\textbf{Faster restore.} Sauer et al.\ \cite{sauer2019instant} and Graefe et al.\ \cite{graefe2016instant} reduce the mean time to repair after a media failure with instant restore, where pages are restored on demand so that the database becomes available before the full restore ends. Their target is a physical failure of storage. Ours is a logical error in otherwise healthy storage, so we restore whole tables and focus on showing and verifying what changes rather than on availability during the restore.
+
+\textbf{Anomaly detection in databases.} Kamra et al.\ \cite{kamra2008detecting} mined SQL audit logs to build normal access profiles for roles and flagged queries that did not match. Ronao and Cho \cite{ronao2016anomalous} applied random forests with PCA to the same problem in RBAC-administered databases, and Sallam et al.\ \cite{sallam2016data} combined the syntax of a query with the amount of data it touches. These learned approaches can model user behaviour, which our volume rules cannot. In exchange, our rules need no training data and every alert can be explained by a single number and threshold. Isolation Forest \cite{liu2008isolation} is a natural next step.
+
+\textbf{Integrity and LLM assistance.} Provable data possession \cite{ateniese2007pdp} and its dynamic variant \cite{erway2009dpdp} let a client prove that an untrusted server still stores its data. We use a much simpler local SHA-256 comparison, because the backup folder is under the administrator's control. D-Bot \cite{zhou2024dbot,sun2025dbot} uses large language models to diagnose database performance problems from documentation and metrics. Our assistant is narrower: it sees only read-only metadata and its suggestion is never executed without a backend check. Table~\ref{tab:related} summarizes how this work differs from the closest approaches.
+
+\begin{table}[t]
+\centering
+\caption{Positioning of this work against related approaches}
+\label{tab:related}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Work & Recovery & Integrity & Anomaly & LLM \\
+\midrule
+ARIES \cite{mohan1992aries} & Log (WAL) & -- & -- & -- \\
+Instant restore \cite{sauer2019instant} & Media & -- & -- & -- \\
+Kamra et al.\ \cite{kamra2008detecting} & -- & -- & Query profiles & -- \\
+PDP \cite{ateniese2007pdp} & -- & Proofs & -- & -- \\
+D-Bot \cite{zhou2024dbot} & -- & -- & Diagnosis & Yes \\
+\textbf{This work} & \textbf{Snapshot} & \textbf{SHA-256} & \textbf{Volume rules} & \textbf{Validated} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% =====================================================================
+\section{Dataset, System Design and Experimental Setup}
+\label{sec:setup}
+
+\subsection{System Architecture}
+
+Fig.~\ref{fig:arch} shows the layered design. The user interface consists of 11 HTML pages written in plain JavaScript, with Chart.js for the dashboard charts. The browser talks only to a Flask REST API that is split into 12 blueprints; every state-changing request carries a CSRF token and is checked against the user's role (SUPER\_ADMIN, DBA or VIEWER). Below the API, a service layer contains the backup, recovery, dataset import, monitoring, AI and mail logic. All database access goes through a python-oracledb connection pool in thin mode \cite{oracledb_python}, which needs no Oracle client installation, and every statement uses bind variables. The data itself lives in the pluggable database \tbl{FREEPDB1}. Backup files and uploaded datasets are written to folders outside the web root, so they can never be downloaded by URL. The Gemini API and SMTP mail are optional: when no API key is configured the assistant switches to an offline rule-based mode. APScheduler runs the anomaly scan every minute and the backup schedule in the background.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum width=5.6cm, minimum height=0.9cm, fill=#1},
+  box/.default=white,
+  side/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum width=2.1cm, minimum height=0.8cm, fill=gray!8},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[box=blue!8] (ui) {\textbf{Browser}\\ 11 pages $\cdot$ Vanilla JS $\cdot$ Chart.js};
+\node[box=cyan!8, below=0.55cm of ui] (api) {\textbf{Flask REST API}\\ auth (scrypt, CSRF, roles) $\cdot$ 12 blueprints};
+\node[box=cyan!4, below=0.45cm of api, minimum height=1.25cm] (svc) {\textbf{Service layer}\\ backup $\cdot$ recovery $\cdot$ dataset import\\ monitoring/anomaly $\cdot$ AI assistant $\cdot$ mail};
+\node[box=green!6, below=0.45cm of svc] (db) {\textbf{python-oracledb pool} (thin mode, bind variables)};
+\node[box=orange!10, below=0.55cm of db, minimum height=1.25cm] (ora) {\textbf{Oracle AI Database 26ai Free} (\tbl{FREEPDB1})\\ 23 tables $\cdot$ 15 triggers $\cdot$ \tbl{DATA_CHANGE_LOG}};
+\node[side, left=0.5cm of svc] (files) {Backup files\\ \tbl{*.jsonl.gz}\\ (not web-served)};
+\node[side, right=0.5cm of svc, yshift=0.45cm] (gem) {Gemini API\\ (metadata only)};
+\node[side, right=0.5cm of svc, yshift=-0.55cm] (smtp) {SMTP / Resend};
+\node[side, left=0.5cm of api] (sch) {APScheduler\\ (scan 1 min)};
+\draw[arr] (ui) -- node[right, font=\scriptsize]{JSON / HTTPS} (api);
+\draw[arr] (api) -- (svc);
+\draw[arr] (svc) -- (db);
+\draw[arr] (db) -- node[right, font=\scriptsize]{SQL} (ora);
+\draw[arr] (svc) -- (files);
+\draw[arr] (svc.east) ++(0,0.45) -- (gem);
+\draw[arr] (svc.east) ++(0,-0.55) -- (smtp);
+\draw[arr] (sch) -- (svc.north west);
+\end{tikzpicture}}
+\caption{Layered architecture of Oracle AI Recovery Guardian.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Database Schema}
+
+The schema (Table~\ref{tab:schema}, Fig.~\ref{fig:er}) has 23 tables. Seven of them form the university model in third normal form: departments, teachers, students, courses, enrollments, payments and student performance. \tbl{ENROLLMENTS} resolves the many-to-many relationship between students and courses and carries a unique key on (student, course, semester). The remaining 16 tables support management functions such as backups, recoveries, dataset imports, monitoring and user accounts. Several design decisions were made deliberately. All constraints are named, so an error such as a unique violation can be mapped to a clear message in the user interface. Primary keys are identity columns declared \tbl{GENERATED BY DEFAULT ON NULL}, which lets a restore re-insert rows with their original IDs. Every foreign key has its own index, and no foreign key uses \tbl{ON DELETE CASCADE}; deleting a student who still has enrollments is refused with a \tbl{HAS_DEPENDENTS} error instead of silently removing child rows. A function-based unique index on \tbl{BACKUP_JOBS} allows only one backup with status RUNNING at a time, and the trigger \tbl{trg_bm_protect} makes stored checksums immutable once written. Finally, each university table has a \tbl{SOURCE_IMPORT_ID} column, so rows that came from a manual dataset import can be traced back and reverted.
+
+\begin{table}[t]
+\centering
+\caption{Oracle schema (23 tables, 15 triggers)}
+\label{tab:schema}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{1.75cm}p{6.2cm}@{}}
+\toprule
+Group & Tables \\
+\midrule
+University (7) & \tbl{DEPARTMENTS}, \tbl{TEACHERS}, \tbl{STUDENTS}, \tbl{COURSES}, \tbl{ENROLLMENTS}, \tbl{PAYMENTS}, \tbl{STUDENT_PERFORMANCE} \\
+Backup (3) & \tbl{BACKUP_JOBS}, \tbl{BACKUP_METADATA}, \tbl{BACKUP_RECORDS} \\
+Recovery (2) & \tbl{RECOVERY_JOBS}, \tbl{RECOVERY_LOGS} \\
+Dataset (4) & \tbl{DATASET_FILES}, \tbl{DATASET_IMPORTS}, \tbl{DATASET_COLUMN_MAPPINGS}, \tbl{DATASET_IMPORT_ERRORS} \\
+Monitoring (6) & \tbl{AUDIT_LOGS}, \tbl{DATA_CHANGE_LOG}, \tbl{SYSTEM_ALERTS}, \tbl{SYSTEM_SETTINGS}, \tbl{NOTIFICATION_PREFERENCES}, \tbl{NOTIFICATION_LOG} \\
+Admin (1) & \tbl{ADMIN_USERS} \\
+\midrule
+Triggers & 7 change-log (\tbl{AFTER} row), 7 \tbl{updated_at} (\tbl{BEFORE UPDATE}), 1 checksum guard \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  ent/.style={draw, rounded corners=1.5pt, fill=blue!4, align=left, font=\scriptsize, text width=3.0cm, inner sep=3pt},
+  rel/.style={thick, draw=black!70},
+  lab/.style={font=\scriptsize\bfseries, text=red!60!black}]
+\node[ent] (dep) at (4.0,0) {\textbf{DEPARTMENTS}\\ \underline{dept\_id} (PK)\\ dept\_code, dept\_name (UQ)\\ established\_year (CK)};
+\node[ent] (tea) at (0,-2.6) {\textbf{TEACHERS}\\ \underline{teacher\_id} (PK)\\ dept\_id (FK)\\ email (UQ), designation (CK)};
+\node[ent] (cou) at (4.0,-2.6) {\textbf{COURSES}\\ \underline{course\_id} (PK)\\ dept\_id (FK), teacher\_id (FK)\\ course\_code (UQ), credits (CK)};
+\node[ent] (stu) at (8.0,-2.6) {\textbf{STUDENTS}\\ \underline{student\_id} (PK)\\ dept\_id (FK)\\ student\_code, email (UQ)\\ cgpa 0--4 (CK)};
+\node[ent] (enr) at (6.0,-5.5) {\textbf{ENROLLMENTS}\\ \underline{enrollment\_id} (PK)\\ student\_id, course\_id (FK)\\ UQ(student, course, semester)};
+\node[ent] (pay) at (10.0,-5.5) {\textbf{PAYMENTS}\\ \underline{payment\_id} (PK)\\ student\_id (FK)\\ reference\_no (UQ), amount $>$ 0};
+\node[ent] (perf) at (12.4,-2.6) {\textbf{STUDENT\_PERFORMANCE}\\ \underline{perf\_id} (PK)\\ source\_import\_id (FK)\\ student\_id (FK, optional)\\ extra\_attributes (IS JSON)};
+\node[ent, fill=orange!8] (imp) at (12.4,0) {\textbf{DATASET\_IMPORTS}\\ \underline{import\_id} (PK)\\ referenced by source\_import\_id of every university table};
+\draw[rel] (dep) -- node[lab, pos=0.12, above left]{1} node[lab, pos=0.85, above left]{N} (tea);
+\draw[rel] (dep) -- node[lab, pos=0.15, left]{1} node[lab, pos=0.8, left]{N} (cou);
+\draw[rel] (dep) -- node[lab, pos=0.12, above right]{1} node[lab, pos=0.85, above right]{N} (stu);
+\draw[rel] (tea) -- node[lab, pos=0.15, above]{1} node[lab, pos=0.85, above]{N} (cou);
+\draw[rel] (cou) -- node[lab, pos=0.15, left]{1} node[lab, pos=0.85, left]{N} (enr);
+\draw[rel] (stu) -- node[lab, pos=0.15, right]{1} node[lab, pos=0.85, right]{N} (enr);
+\draw[rel] (stu) -- node[lab, pos=0.15, left]{1} node[lab, pos=0.85, left]{N} (pay);
+\draw[rel] (stu) -- node[lab, pos=0.2, above]{1} node[lab, pos=0.85, above]{N} (perf);
+\draw[rel, dashed] (imp) -- node[lab, pos=0.2, right]{1} node[lab, pos=0.8, right]{N} (perf);
+\end{tikzpicture}
+\caption{Entity--relationship diagram of the university schema (PK = primary key, FK = foreign key, UQ = unique, CK = check constraint). \tbl{ENROLLMENTS} resolves the M:N relationship between \tbl{STUDENTS} and \tbl{COURSES}.}
+\label{fig:er}
+\end{figure*}
+
+\subsection{Synthetic Dataset}
+
+Because real student records cannot be shared, all university data is fictional. The script \tbl{scripts/generate_dataset.py} uses the Faker library with a fixed generator \tbl{random.Random(42)}, so every run produces exactly the same data. Names follow Bangladeshi naming patterns and all e-mail addresses use the reserved domain \tbl{example.edu}, so no real person can be contacted. The generator respects the schema rules: parent rows are created before child rows, a course is taught by a teacher from the same department, and no student enrolls in a semester before the admission date. Three sizes were produced (Table~\ref{tab:dataset}). After each load, the checks in \tbl{data/validation.sql} reported zero violations. For the manual import feature we also prepared a separate CSV with 200 synthetic student-performance rows, three of which are deliberately invalid (a non-numeric age, a GPA of 7.5 and a duplicate student ID) to demonstrate row-level validation.
+
+\begin{table}[t]
+\centering
+\caption{Dataset sizes (seed 42, fully fictional)}
+\label{tab:dataset}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Size & Dept & Teach & Stud & Course & Enroll & Pay & Total \\
+\midrule
+Small  & 5  & 15  & 100    & 20  & 300    & 200    & 640 \\
+Medium & 10 & 50  & 1,000  & 100 & 3,000  & 2,000  & 6,160 \\
+Large  & 10 & 150 & 10,000 & 300 & 30,000 & 20,000 & 60,460 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Backup and Restore Algorithms}
+
+Algorithm~\ref{alg:backup} creates a backup. All tables are read inside one \tbl{SET TRANSACTION READ ONLY} transaction, so Oracle serves every query from the same point in time and the snapshot is consistent across tables \cite{berenson1995critique}. Rows are read in primary-key order and written as canonical JSON lines to a gzip file, while a SHA-256 hash is updated for each table. The row count and hash of every table are stored in \tbl{BACKUP_RECORDS}, and the hash of the whole file in \tbl{BACKUP_METADATA}. If Oracle reports ORA-01466 because a table definition changed just before the snapshot, the job waits three seconds and tries again, up to three times.
+
+Algorithm~\ref{alg:restore} restores a backup in stages that each act as a safety gate. The restore is refused if the file hash or any table hash does not match, if the one-time preview token has expired or is wrong, if the typed confirmation text or the administrator's password is incorrect, or if the live data has changed since the preview was shown. Once these checks pass, a safety backup of the current state is taken and all application tables are locked. Rows are deleted from child tables first and inserted into parent tables first, so foreign keys are never violated in the middle of the operation. The restored tables are hashed again \emph{before} \tbl{COMMIT}; any mismatch rolls the whole transaction back and leaves the database unchanged. Step logs are written through a separate connection, so the record of what happened survives even when the main transaction is rolled back.
+
+\begin{algorithm}[t]
+\caption{Consistent snapshot backup}
+\label{alg:backup}
+\footnotesize
+\begin{algorithmic}[1]
+\State insert \tbl{BACKUP_JOBS} row (status RUNNING) \Comment{unique index: one at a time}
+\For{attempt $=1$ \textbf{to} 3}
+  \State \tbl{SET TRANSACTION READ ONLY}
+  \For{each table $T$ in parent$\rightarrow$child order}
+    \For{each row $r$ of $T$ \textbf{ordered by} primary key}
+      \State $\ell \gets$ canonical JSON of $r$; write $\ell$ to gzip file
+      \State update SHA-256 $h_T$ with $\ell$
+    \EndFor
+    \State store $(|T|, h_T)$
+  \EndFor
+  \State \tbl{COMMIT}; \textbf{break}
+  \State \textbf{on} ORA-01466: wait 3\,s and retry
+\EndFor
+\State $H \gets$ SHA-256 of file; insert \tbl{BACKUP_METADATA}, \tbl{BACKUP_RECORDS}
+\State status $\gets$ SUCCESS \textbf{or} FAILED + alert + e-mail
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{Preview, confirm and restore}
+\label{alg:restore}
+\footnotesize
+\begin{algorithmic}[1]
+\Require backup $b$, admin $u$
+\State verify $\mathrm{SHA256}(\text{file}_b) = H_b$ and every $h_T$ \Comment{else refuse}
+\State diff snapshot vs.\ live rows by PK and row hash $\Rightarrow$ insert/delete/revert counts
+\State issue one-time token (10 min), store live checksums $L$
+\State \textbf{wait for} token $+$ typed \tbl{RESTORE b} $+$ password of $u$
+\State create PRE\_RESTORE safety backup
+\State \tbl{LOCK TABLE} all application tables \tbl{IN EXCLUSIVE MODE NOWAIT}
+\If{current checksums $\neq L$} \State \tbl{ROLLBACK}; \Return DATA\_CHANGED \EndIf
+\State \tbl{DELETE} child$\rightarrow$parent; \tbl{INSERT} parent$\rightarrow$child (batches of 1,000)
+\If{any restored $h_T \neq$ stored $h_T$} \State \tbl{ROLLBACK}; \Return FAILED \EndIf
+\State \tbl{COMMIT}; run orphan-row checks; log, audit, notify
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Change Tracking and Anomaly Rules}
+
+Each of the seven university tables has an \tbl{AFTER} row trigger that writes the table name, the operation, the primary key, the database user and the session's \tbl{CLIENT_IDENTIFIER} into \tbl{DATA_CHANGE_LOG}. Because the trigger lives in the database, it also records changes made outside the application, for example from SQL Developer. Sessions that belong to the system's own restores (\tbl{ARG_RESTORE:*}) and dataset imports (\tbl{IMPORT:*}) set a recognizable client identifier and are excluded from detection; otherwise every legitimate restore would immediately raise a mass-deletion alert. The scanner evaluates the rules in Table~\ref{tab:rules} every minute. The mass-deletion threshold scales with table size, so 50 deleted rows are suspicious in a small table but 5\% is required in a large one. When an alert is raised, the incident time is set to the start of the busiest one-second burst inside the window rather than to the first change in the window; Section~\ref{sec:results} (error E5) explains why this matters.
+
+\begin{table}[t]
+\centering
+\caption{Rule-based detectors and default thresholds}
+\label{tab:rules}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Rule & Severity & Condition (default) \\
+\midrule
+MASS\_DELETE & Critical & deletes in 5 min $\geq \max(50, 5\%\,|T|)$ \\
+MASS\_UPDATE & Warning & updates in 5 min $\geq \max(100, 10\%\,|T|)$ \\
+FAILED\_LOGIN & Warning & $\geq 5$ failures per user in 10 min \\
+BACKUP\_FAIL\_STREAK & Critical & last 2 backups failed \\
+STALE\_BACKUP & Warning & no success for 24 h \\
+CHANGE\_SPIKE & Warning & hourly $> \mu + 3\sigma$ (7-day history) \\
+BACKUP\_CORRUPTED & Critical & checksum mismatch or file missing \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{AI Assistant and Security}
+
+The AI assistant never connects to the database itself. The backend runs a fixed set of read-only queries and passes only counts, IDs, statuses and timestamps to Gemini; names, e-mail addresses and other personal data are never sent. The model is asked to answer in JSON that includes a \tbl{recommended_backup_id}. The backend accepts this recommendation only if the backup exists, finished with status SUCCESS, is not marked corrupted and was taken before the open incident. If any condition fails, the backend replaces the suggestion with its own rule: the most recent verified backup before the incident. When no API key is configured, an offline fallback produces the answer from the same rule; all runs in this paper used the fallback.
+
+Security was treated as part of recovery, since an attacker with access to the restore function could destroy data as easily as a mistake. Passwords are stored as scrypt hashes and an account is locked after five failed logins. Every form submission carries a CSRF token, session cookies are HttpOnly and SameSite, and a strict Content-Security-Policy blocks inline scripts. SQL uses bind variables everywhere, and table and column names are taken only from a fixed whitelist. Secrets are kept in a \tbl{.env} file that is not committed. In the hardened setup the application connects as \tbl{ARG_APP}, an account without DDL rights that can only insert into the audit log, never update or delete it.
+
+\subsection{Experimental Setup and Metrics}
+
+All experiments were run with \tbl{scripts/run_experiments.py} on the machine in Table~\ref{tab:env}. For each dataset size, a backup was taken five times. The restore was then repeated three times: before each run, 10\% of the rows in \tbl{ENROLLMENTS} were deleted, a preview was generated and the latest backup was restored. The reported restore time covers the complete pipeline, including the safety backup and two full checksum passes, not only the inserts. Mass-deletion detection is measured with precision, recall and $F_1$ as defined in Eq.~(\ref{eq:pr}).
+
+\begin{table}[t]
+\centering
+\caption{Hardware and software used for all measurements}
+\label{tab:env}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Component & Version / value \\
+\midrule
+CPU & AMD Ryzen 5 7535HS \\
+Memory & 8 GB (7.2 GB usable) \\
+OS & Windows 11 Home (build 26300) \\
+DBMS & Oracle AI Database 26ai Free 23.26.3 \\
+Language & Python 3.12.10 \\
+Libraries & Flask 3.0.3, python-oracledb 2.4.1 (thin) \\
+Browser (UI tests) & Microsoft Edge (Playwright 1.48) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{equation}
+\mathrm{P}=\frac{TP}{TP+FP},\quad
+\mathrm{R}=\frac{TP}{TP+FN},\quad
+F_1=\frac{2\,\mathrm{P}\,\mathrm{R}}{\mathrm{P}+\mathrm{R}}
+\label{eq:pr}
+\end{equation}
+
+\noindent A restore is counted as \emph{correct} when every restored table has the same row count and SHA-256 table checksum as the snapshot and all eight orphan-row queries return zero.
+
+% =====================================================================
+\section{Results and Error Analysis}
+\label{sec:results}
+
+\subsection{RQ1: Performance and Scalability}
+
+Table~\ref{tab:perf} and Fig.~\ref{fig:perf} show that cost grows roughly in proportion to the number of records. Backup time rose from 29\,ms for 640 records to 141\,ms for 6,160 and 1.9\,s for 60,460. Compression kept the files small, at about 23 bytes per record, so the largest backup occupied only 1.37\,MB. Restore is the most expensive operation: the large dataset took 10.1\,s. Most of this time is spent hashing every row, taking the safety backup and inserting rows in batches of 1,000, all of which are necessary for the guarantees in RQ2. The small dataset shows a high relative standard deviation because its timings are only tens of milliseconds and are easily affected by background activity. In answer to RQ1, every operation scales close to linearly, and even the largest dataset can be restored safely in about ten seconds on a laptop.
+
+\begin{table}[t]
+\centering
+\caption{Measured performance (mean $\pm$ s.d.; backup $n=5$, preview/restore $n=3$)}
+\label{tab:perf}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Size & Records & Backup (ms) & File (KB) & Preview (ms) & Restore (ms) \\
+\midrule
+Small  & 640    & $29.2 \pm 9.3$    & 15.9   & $75 \pm 61$    & $219 \pm 131$ \\
+Medium & 6,160  & $141.2 \pm 8.1$   & 138.3  & $267 \pm 93$   & $1{,}093 \pm 47$ \\
+Large  & 60,460 & $1{,}900.6 \pm 465.7$ & 1,366.1 & $3{,}282 \pm 396$ & $10{,}109 \pm 233$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=\columnwidth, height=5.2cm,
+  ymode=log, log origin=infty, ymin=10, ymax=40000,
+  symbolic x coords={Small,Medium,Large}, xtick=data,
+  xlabel={Dataset (640 / 6,160 / 60,460 records)},
+  ylabel={Time (ms, log scale)},
+  bar width=8pt, enlarge x limits=0.25,
+  legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\scriptsize, draw=none},
+  tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  nodes near coords, point meta=rawy,
+  every node near coord/.append style={font=\tiny, rotate=90, anchor=west},
+  ymajorgrids, grid style={gray!25}]
+\addplot coordinates {(Small,29.2) (Medium,141.2) (Large,1900.6)};
+\addplot coordinates {(Small,75) (Medium,267) (Large,3282)};
+\addplot coordinates {(Small,219) (Medium,1093) (Large,10109)};
+\legend{Backup, Preview, Restore}
+\end{axis}
+\end{tikzpicture}
+\caption{Backup, preview and restore time versus dataset size.}
+\label{fig:perf}
+\end{figure}
+
+\subsection{RQ2: Restore Correctness and Integrity Verification}
+
+All nine restores (three per size) were correct. Before them, 30, 300 and 3,000 enrollments respectively had been deleted, and after each restore every table matched the snapshot's row count and SHA-256 checksum, with zero orphan rows. To test integrity verification, 20 copies of real backup files were tampered with in a temporary folder while the originals stayed untouched. As Table~\ref{tab:integrity} shows, all 20 were classified correctly: intact files as VERIFIED, files with a flipped bit or truncated bytes as CORRUPTED, and deleted files as MISSING. One caveat is important. A valid file checksum only proves that the file has not changed since it was written; it does not prove that a restore from it will succeed. For this reason the restore pipeline checks the table checksums again inside the transaction, before committing. In answer to RQ2, the restore reproduced the stored data exactly while keeping referential integrity, and SHA-256 verification detected every form of tampering we tried.
+
+\begin{table}[t]
+\centering
+\caption{Integrity verification on 20 tampered backup copies}
+\label{tab:integrity}
+\footnotesize
+\begin{tabular}{@{}lrlr@{}}
+\toprule
+Tampering & Files & Detected as & Correct \\
+\midrule
+None (intact)        & 7 & VERIFIED  & 7/7 \\
+One bit flipped      & 4 & CORRUPTED & 4/4 \\
+Truncated (1--64 B)  & 1 & CORRUPTED & 1/1 \\
+File deleted         & 8 & MISSING   & 8/8 \\
+\midrule
+Total & 20 & & 20/20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ3: Anomaly Detection}
+
+Detection was evaluated on synthetic activity. Three test seeds, each with 4,032 five-minute windows over three tables, gave 36,288 labelled windows. Accidental mass deletes of 80--800 rows and small but harmful deletes of 20--60 rows were labelled positive. Planned bulk deletes of 60--250 rows, such as removing an old semester, were labelled negative and act as hard cases. Thresholds were tuned on seeds 1--3 and tested only on the unseen seeds 4--6. Table~\ref{tab:anomaly} shows the trade-off. With the default thresholds the detector missed 12 of 30 incidents (recall 0.600), mostly the small harmful deletes. Lowering the thresholds to 20 rows or 1\% raised recall to 0.967 and $F_1$ from 0.655 to 0.853, while false positives grew only from 7 to 9. Those false positives are almost all planned maintenance, which simple volume rules cannot tell apart from a mistake. These numbers should be read with care: the data generator and the rules were designed by the same team, so real workloads will likely give lower scores. In answer to RQ3, tuned rules catch nearly all harmful deletions in our setting at the cost of a few false alarms per test period.
+
+\begin{table}[t]
+\centering
+\caption{Mass-deletion detection on 36,288 unseen labelled windows}
+\label{tab:anomaly}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Thresholds & TP & FP & FN & TN & P & R & $F_1$ \\
+\midrule
+Default (50 rows, 5\%) & 18 & 7 & 12 & 36,251 & 0.720 & 0.600 & 0.655 \\
+Tuned (20 rows, 1\%)   & 29 & 9 & 1  & 36,249 & 0.763 & 0.967 & 0.853 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{End-to-End Incident Case Study}
+
+To show the system working as a whole, we staged an incident on the running application; every screenshot in Figs.~\ref{fig:dashboard}--\ref{fig:steps} was captured during this run. At 02:04:48 Backup \#5 was taken, containing 6,425 records, and verified. Five seconds later, at 02:04:53, the statement \tbl{DELETE FROM enrollments WHERE semester='Fall 2024'} was executed directly in Oracle, outside the application, and removed 249 rows. The next scan raised a critical MASS\_DELETE alert (263 deletes observed against a threshold of 153). The same scan also reported six failed logins for the user \tbl{guest} and flagged a deliberately damaged test copy, Backup \#3, as corrupted (Fig.~\ref{fig:dashboard}). Asked what to do, the assistant in fallback mode recommended Backup \#5 as the latest usable snapshot before the incident (Fig.~\ref{fig:assistant}a). The preview confirmed that restoring it would re-insert exactly 249 enrollment rows and change nothing else (Fig.~\ref{fig:assistant}b). After the administrator typed the confirmation text and re-entered the password (Fig.~\ref{fig:steps}), the restore ran through 22 logged steps in 1.17\,s: it deleted 6,176 rows, inserted 6,425, found matching checksums and zero orphan rows, and kept Backup \#6 as a safety copy of the state before the restore.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{02_dashboard.png}
+\caption{Dashboard after the incident: live Oracle statistics, 5 backups (one test copy detected as corrupted), activity chart from \tbl{DATA_CHANGE_LOG}, and three open alerts raised by the anomaly scanner.}
+\label{fig:dashboard}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{08_assistant.png}\\[-1pt]
+{\footnotesize (a) AI Recovery Assistant (offline fallback) with a backend-validated recommendation}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{07_recovery_preview.png}\\[-1pt]
+{\footnotesize (b) Recovery preview: 249 enrollments would be re-inserted}
+\end{minipage}
+\caption{Choosing and previewing the recovery point.}
+\label{fig:assistant}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\columnwidth]{07b_restore_confirm.png}\\[2pt]
+\includegraphics[width=\columnwidth]{07d_restore_steps.png}
+\caption{Top: typed confirmation and password re-entry. Bottom: the 22 logged restore steps (verify, safety backup, lock, delete, insert, verify, commit, FK check).}
+\label{fig:steps}
+\end{figure}
+
+\subsection{Error Analysis}
+
+Table~\ref{tab:errors} lists the failures we met while building and evaluating the system. E1--E3 were implementation errors found during the first runs against Oracle 26ai. E1 came from using the trigger predicates \tbl{INSERTING} and \tbl{UPDATING} inside an SQL statement, where only PL/SQL accepts them. E2 was more dangerous because it failed quietly: the bind name \tbl{:rows} is reserved, so audit and step-log inserts were not written until it was renamed. E3 appeared because Oracle 26ai returns JSON-checked CLOB columns as Python objects instead of strings; the failure happened before any data was changed, which showed that the ordering of the restore stages works as intended.
+
+E4 and E5 surfaced only during the evaluation. In E4, one of five small-size backups failed with ORA-01466. We traced it to the data loader, which resets identity columns with \tbl{ALTER TABLE} just before the experiment; a read-only transaction that starts within seconds of such a DDL statement is rejected. We reproduced the failure four times out of four and added a retry with a three-second wait, after which three of three attempts succeeded. In E5, the assistant gave no recommendation after the staged incident. The incident time was taken as the first change in the five-minute window, and that window also contained 14 ordinary deletes made before Backup \#5, so no backup appeared to be older than the incident. Taking the start of the busiest one-second burst fixed the problem and placed the incident at 02:04:53, after the backup at 02:04:48. Two issues remain open. E6 is a counting artefact: the alert reported 263 deletions for a 249-row incident because it counts the whole window rather than one statement. E7 is the false-positive problem discussed under RQ3.
+
+\begin{table*}[t]
+\centering
+\caption{Errors observed during implementation and evaluation}
+\label{tab:errors}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lp{3.6cm}p{5.5cm}p{5.4cm}@{}}
+\toprule
+ID & Symptom / log & Root cause & Resolution \\
+\midrule
+E1 & ORA-00984 when compiling 7 change-log triggers & \tbl{INSERTING}/\tbl{UPDATING} predicates were used inside the SQL \tbl{INSERT}; they are PL/SQL-only & Operation stored in a PL/SQL variable first; all 15 triggers VALID \\
+E2 & ORA-01745 ``invalid host/bind variable name'' & Bind name \tbl{:rows} is reserved; audit and recovery step logs were silently not written & Renamed to \tbl{:nrows}; audit and 22-step logs now persist \\
+E3 & Restore aborted: ``JSON object must be str, not dict'' & Oracle 26ai returns CLOBs with an \tbl{IS JSON} check as Python objects & Canonical JSON normalisation; failure happened before any data change \\
+E4 & 1 of 5 small-size backups FAILED (ORA-01466 ``table definition has changed''); reproduced 4/4 right after DDL & Read-only snapshot started within seconds of \tbl{ALTER TABLE} (identity reset after data load) & Retry after 3\,s, up to 3 attempts; 3/3 succeeded ($\approx$3.0\,s) \\
+E5 & Assistant gave no recommendation after the incident & Incident start = first change in the 5-min window, which included 14 ordinary deletes made earlier & Burst-start heuristic; incident 02:04:53 is now after Backup \#5 (02:04:48) \\
+E6 & Alert reported 263 deleted rows for a 249-row incident & Rule counts the whole window, not a single statement & Open: group by transaction id in future work \\
+E7 & 7--9 false positives, 1--12 false negatives (Table~\ref{tab:anomaly}) & Volume rules cannot separate planned bulk deletes from mistakes & Open: maintenance windows or learned models \cite{liu2008isolation} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Limitations}
+
+The system has clear limits. First, it performs snapshot recovery, not true point-in-time recovery: any change made after the chosen snapshot is lost, so the recovery point objective equals the backup interval, and RMAN PITR remains outside the core system. Second, a restore replaces whole tables; selecting individual tables or rows is not yet supported. Third, the quality of Gemini's answers was not measured, because no API key was used and only the offline fallback was tested. Fourth, all data is synthetic. Fifth, every measurement comes from one laptop, and restores were not tested under concurrent user load. Finally, the course guide suggests a Streamlit or Gradio demo; we built the interface in Flask instead because the system needed role-based login, CSRF protection and several linked pages.
+
+% =====================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+This work started from a simple observation: in a small Oracle deployment the most likely data loss is a committed human mistake, and the usual defence, an occasional unverified export, gives no warning and no safe way back. Oracle AI Recovery Guardian combines read-consistent snapshot backups, SHA-256 integrity checks, a preview-first single-transaction restore, trigger-based change tracking with rule-based alerts, and an assistant whose advice is always re-validated. The evaluation answered the three research questions. For RQ1, cost grew almost linearly and 60,460 records were restored in 10.1\,s. For RQ2, all nine restores matched their snapshots exactly with no orphan rows, and 20 of 20 tampered backups were classified correctly. For RQ3, tuned thresholds raised mass-deletion recall from 0.600 to 0.967 and $F_1$ from 0.655 to 0.853 on unseen synthetic data.
+
+Several extensions are planned. (1) A true PITR lab with RMAN and \tbl{ARCHIVELOG} mode on a separate virtual machine, already documented in \tbl{docs/rman_pitr_lab.md} \cite{oracle_brug}. (2) Oracle Flashback Query for recovering recent changes without a full snapshot. (3) Selective restore of chosen tables together with their foreign-key dependencies. (4) Grouping changes by transaction to report exact incident sizes (E6). (5) Learned detectors such as Isolation Forest \cite{liu2008isolation} to reduce false positives (E7). (6) A measured evaluation of Gemini's recommendations using the prepared question set in \tbl{docs/ai_eval_questions.json}.
+
+\section*{Acknowledgment}
+We are grateful to our course teacher, Md. Hasanuzzaman Dipu, Assistant Professor, for his guidance throughout this project, and to the Department of Computer Science and Engineering, Daffodil International University, for providing the environment in which this work was carried out.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+% =====================================================================
+\clearpage
+\appendices
+\section{User Interface Screenshots}
+All screenshots were captured from the running system (Microsoft Edge, 1440$\times$900 viewport) during the case study in Section~\ref{sec:results}.
+
+\begin{figure*}[!t]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{01_login.png}\\{\footnotesize (a) Login page}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{03_explorer.png}\\{\footnotesize (b) Database Explorer (STUDENTS)}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{04_backups.png}\\{\footnotesize (c) Backup management with integrity status}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{05_backup_detail.png}\\{\footnotesize (d) Backup detail with SHA-256 and per-table checksums}
+\end{minipage}
+\caption{Login, data explorer and backup management.}
+\label{fig:ui1}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{06_timeline.png}\\{\footnotesize (a) Recovery timeline and nearest valid snapshot}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{09_anomalies.png}\\{\footnotesize (b) Anomaly detection rules and alerts}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{10_audit.png}\\{\footnotesize (c) Append-only audit trail}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{11_settings.png}\\{\footnotesize (d) Settings and notification preferences}
+\end{minipage}
+\caption{Timeline, anomaly detection, audit logs and settings.}
+\label{fig:ui2}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{13_dataset_preview.png}\\{\footnotesize (a) Dataset preview and profiling}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{14_dataset_mapping.png}\\{\footnotesize (b) Automatic column mapping with confidence}
+\end{minipage}\\[6pt]
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{15_dataset_validation.png}\\{\footnotesize (c) Row validation: 197 valid, 3 invalid rows}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{17_import_history.png}\\{\footnotesize (d) Import history linked to Oracle rows}
+\end{minipage}
+\caption{Manual dataset import workflow into Oracle.}
+\label{fig:ui3}
+\end{figure*}
+
+\end{document}

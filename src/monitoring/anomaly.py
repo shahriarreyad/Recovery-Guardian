@@ -96,6 +96,32 @@ def _window_counts(minutes):
     return out, times
 
 
+def burst_start(timestamps):
+    """Start of the busiest one-second burst.
+
+    A mass delete/update is usually one statement, so its rows share (almost) the
+    same timestamp. Using the first change of the whole window would wrongly move
+    the incident earlier when ordinary single-row changes happened shortly before.
+    """
+    if not timestamps:
+        return None
+    buckets = {}
+    for t in timestamps:
+        buckets.setdefault(t.replace(microsecond=0), []).append(t)
+    busiest = max(buckets.values(), key=len)
+    return min(busiest)
+
+
+def _burst_window(table, op, minutes):
+    rows = query_all(
+        f"""SELECT changed_at FROM data_change_log
+             WHERE table_name = :t AND operation = :o AND {_EXCLUDE}
+               AND changed_at >= SYSTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')""",
+        {"t": table, "o": op, "m": minutes})
+    ts = [r["changed_at"] for r in rows]
+    return burst_start(ts), (max(ts) if ts else None)
+
+
 def run_detection():
     """Run every rule once. Returns a list of created alert ids/descriptions."""
     from src.database.repository import table_counts
@@ -110,7 +136,7 @@ def run_detection():
     sizes_before_delete = {t: sizes_now.get(t, 0) + counts["D"].get(t, 0) for t in sizes_now}
     for table, n, thr in rule_mass_change(counts["D"], sizes_before_delete,
                                           s["anomaly.mass_delete.min_rows"], s["anomaly.mass_delete.pct"]):
-        ws, we = times.get(("D", table), (None, None))
+        ws, we = _burst_window(table, "D", window)
         aid = create_alert("MASS_DELETE", "CRITICAL", f"Mass deletion detected on {table}",
                            f"{n} rows were deleted from {table} within {window} minutes.",
                            related_table=table, metric_value=n, threshold_value=thr,
@@ -121,7 +147,7 @@ def run_detection():
     # MASS_UPDATE
     for table, n, thr in rule_mass_change(counts["U"], sizes_now,
                                           s["anomaly.mass_update.min_rows"], s["anomaly.mass_update.pct"]):
-        ws, we = times.get(("U", table), (None, None))
+        ws, we = _burst_window(table, "U", window)
         aid = create_alert("MASS_UPDATE", "WARNING", f"Unusual mass update on {table}",
                            f"{n} rows were updated in {table} within {window} minutes.",
                            related_table=table, metric_value=n, threshold_value=thr,
