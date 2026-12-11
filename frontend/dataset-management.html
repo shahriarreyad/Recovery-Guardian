@@ -52,6 +52,8 @@
           <div id="pvWarnings"></div>
           <h3 class="section">Columns</h3><div id="pvColumns"></div>
           <h3 class="section">First 10 records</h3><div id="pvRows"></div>
+          <h3 class="section">Which Oracle table does this file belong to?</h3>
+          <div id="targetFit"></div>
           <div class="inline section" data-role="DBA">
             <div class="field"><label for="target">Oracle target table</label><select id="target"></select></div>
             <div class="field"><label for="dateOrder">Date format in file</label>
@@ -65,6 +67,7 @@
           <div class="card-head"><h2 id="mapTitle">Map columns</h2><span id="compat"></span></div>
           <div id="reqCols"></div>
           <div class="section map-table" id="mapTable"></div>
+          <div class="section" id="mapNotice"></div>
           <div class="actions section">
             <button class="btn" data-goto="2">← Back</button>
             <button class="btn primary" id="validateBtn">Save mapping &amp; validate →</button>

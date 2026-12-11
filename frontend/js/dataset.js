@@ -65,16 +65,39 @@
       { key: 'unique', label: 'Unique', cls: 'num', render: (c) => UI.fmtNum(c.unique) },
       { key: 'sample', label: 'Sample values', cls: 'wrap', render: (c) => c.sample.map((s) => `<code>${UI.esc(s)}</code>`).join(' ') },
     ], p.columns);
-    const cols = Object.keys(p.first_rows[0] || {});
+    // file column order (JSON object keys arrive sorted, so use the profile's column list)
+    const cols = p.columns.map((c) => c.name);
     $('pvRows').innerHTML = UI.table(cols.map((c) => ({ key: c, label: c })), p.first_rows);
+    renderTargetFit(r.target_fit || []);
     step(2);
+  }
+
+  /* Target table recommendation: scores every Oracle table against the file's columns. */
+  function renderTargetFit(fit) {
+    W.fit = fit;
+    const best = fit.find((f) => f.recommended);
+    if (best && $('target').querySelector(`option[value="${best.table}"]`)) $('target').value = best.table;
+    $('targetFit').innerHTML = fit.length ? (best
+      ? `<div class="notice">Recommended target: <b>${UI.esc(best.label)}</b> (<code>${best.table}</code>) · ${UI.esc(best.reason)}.</div>`
+      : '<div class="notice warn">No Oracle table has all of its required columns in this file. Check the file, or choose a table and map the columns manually.</div>')
+      + UI.table([
+        { key: 'table', label: 'Oracle table', render: (f) => `<b>${UI.esc(f.label)}</b> <small class="muted">${f.table}</small>${f.recommended ? ' ' + UI.badge('OK', 'recommended') : ''}` },
+        { key: 'matched', label: 'Matching columns', cls: 'num', render: (f) => `${f.matched} / ${f.total_columns}` },
+        { key: 'importable', label: 'Can import', render: (f) => UI.badge(f.importable ? 'OK' : 'N', f.importable ? 'yes' : 'no') },
+        { key: 'reason', label: 'Details', cls: 'wrap', render: (f) => UI.esc(f.reason) },
+      ], fit.slice(0, 4)) : '';
+    targetHelp();
   }
 
   function targetHelp() {
     const t = W.targets.find((x) => x.table === $('target').value);
     if (!t) return;
-    $('targetHelp').innerHTML = `Required columns for <b>${UI.esc(t.table)}</b>: ${t.required.map((c) => `<code>${c}</code>`).join(' ') || 'none'}.
-      ${t.table === 'STUDENT_PERFORMANCE' ? 'Recommended for performance datasets that have no names/emails; unmatched columns can be kept as JSON.' : ''}
+    const f = (W.fit || []).find((x) => x.table === t.table);
+    const warn = f && !f.importable
+      ? `<div class="notice danger" style="margin-bottom:8px">This file does not fit <b>${UI.esc(t.label)}</b>: ${UI.esc(f.reason)}.
+          ${(W.fit.find((x) => x.recommended) || {}).label ? `Choose <b>${UI.esc(W.fit.find((x) => x.recommended).label)}</b> instead.` : ''}</div>` : '';
+    $('targetHelp').innerHTML = `${warn}Required columns for <b>${UI.esc(t.table)}</b>: ${t.required.map((c) => `<code>${c}</code>`).join(' ') || 'none'}.
+      ${t.table === 'STUDENT_PERFORMANCE' ? 'Use this for performance datasets without names/emails; a file\'s StudentID is stored as EXTERNAL_REF, never as the Oracle student key. Unmatched columns are kept as JSON.' : ''}
       Missing required data is never invented.`;
   }
 
@@ -104,20 +127,52 @@
     const options = (sel) => ['<option value="">— ignore —</option>']
       .concat(r.target_columns.map((c) => `<option value="${c.name}" ${c.name === sel ? 'selected' : ''}>${c.name}${c.required ? ' *' : ''} (${c.type})</option>`)).join('');
     $('mapTable').innerHTML = UI.table([
-      { key: 'source_column', label: 'Source column', render: (m) => `<b>${UI.esc(m.source_column)}</b>` },
+      { key: 'source_column', label: 'Source column (file)', render: (m) => `<b>${UI.esc(m.source_column)}</b>` },
       { key: 's', label: 'Sample', cls: 'wrap', render: (m) => (samples[m.source_column] || []).map((s) => `<code>${UI.esc(s)}</code>`).join(' ') },
-      { key: 'target_column', label: 'Oracle column', render: (m, i) => `<select data-src="${UI.esc(m.source_column)}" data-f="target">${options(m.target_column)}</select>` },
+      { key: '_arrow', label: '', render: () => '<span class="map-arrow">→</span>' },
+      { key: 'target_column', label: 'Oracle column (destination)', render: (m) => `<select data-src="${UI.esc(m.source_column)}" data-f="target">${options(m.target_column)}</select>` },
       { key: 'transform', label: 'Transform', render: (m) => `<select data-src="${UI.esc(m.source_column)}" data-f="transform">${TRANSFORMS.map((t) => `<option ${t === m.transform ? 'selected' : ''}>${t}</option>`).join('')}</select>` },
       { key: 'confidence', label: 'Confidence', cls: 'num', render: (m) => m.is_user_modified === 'Y' ? UI.badge('OK', 'edited')
         : `<span class="conf ${confClass(m.confidence || 0)}">${Math.round((m.confidence || 0) * 100)}%</span>` },
+      { key: '_note', label: 'What happens', cls: 'wrap', render: (m) => `<span class="map-note" data-note="${UI.esc(m.source_column)}"></span>` },
     ], r.mappings);
     $('mapTable').querySelectorAll('select[data-f=target]').forEach((s) => s.addEventListener('change', () => {
       const tr = $('mapTable').querySelector(`select[data-f=transform][data-src="${CSS.escape(s.dataset.src)}"]`);
       if (s.value === 'EXTRA_ATTRIBUTES') tr.value = 'TO_JSON_EXTRA';
       else if (tr.value === 'TO_JSON_EXTRA') tr.value = 'NONE';
       if (s.value === 'DEPT_ID' && tr.value === 'NONE') tr.value = 'LOOKUP_DEPT';
+      updateMapNotes();
     }));
+    updateMapNotes();
     step(3);
+  }
+
+  /* Explain each mapping in plain words and list columns that will not be imported. */
+  function updateMapNotes() {
+    const cols = Object.fromEntries(W.imp.target_columns.map((c) => [c.name, c]));
+    const chosen = {};
+    const ignored = [];
+    $('mapTable').querySelectorAll('select[data-f=target]').forEach((s) => {
+      const target = s.value;
+      const note = $('mapTable').querySelector(`[data-note="${CSS.escape(s.dataset.src)}"]`);
+      let html;
+      if (!target) { html = '<span class="diff-minus">Not imported</span>'; ignored.push(s.dataset.src); }
+      else if (target === 'EXTRA_ATTRIBUTES') html = 'Kept as JSON in <code>EXTRA_ATTRIBUTES</code>';
+      else if (chosen[target]) html = `<span class="diff-minus">Duplicate: ${UI.esc(chosen[target])} already maps to ${target}</span>`;
+      else {
+        const c = cols[target] || {};
+        if (c.fk && target !== 'DEPT_ID') html = `<span class="diff-change">Must be an existing Oracle ${UI.esc(c.fk)} ID (checked in validation)</span>`;
+        else if (target === 'DEPT_ID') html = 'Department code/name is looked up in DEPARTMENTS';
+        else if (target === 'EXTERNAL_REF') html = 'Stored as the file\'s own reference (not an Oracle key)';
+        else html = `Inserted into <code>${target}</code>${c.required ? ' (required)' : ''}`;
+      }
+      if (target && target !== 'EXTRA_ATTRIBUTES') chosen[target] = chosen[target] || s.dataset.src;
+      note.innerHTML = html;
+    });
+    $('mapNotice').innerHTML = ignored.length
+      ? `<div class="notice warn">${ignored.length} column(s) will <b>not</b> be imported: ${ignored.map((c) => `<code>${UI.esc(c)}</code>`).join(' ')}.
+          Map them to a column${W.imp.import.target_table === 'STUDENT_PERFORMANCE' ? ' or to EXTRA_ATTRIBUTES (JSON)' : ''} if you want to keep them.</div>`
+      : '<div class="notice">Every file column is mapped. Nothing is dropped.</div>';
   }
 
   function renderCompat(c) {
@@ -188,6 +243,7 @@
         $('importResult').innerHTML = `<div class="notice ${r.status === 'SUCCESS' ? '' : 'warn'}"><b>${UI.esc(r.status)}</b> - ${UI.esc(r.message)}
           Inserted ${UI.fmtNum(r.inserted_rows)} row(s) in ${UI.fmtMs(r.duration_ms)}. Safety backup #${r.pre_import_backup_id}.
           <div class="actions section"><button class="btn sm" id="viewRecords">View imported records</button>
+          <a class="btn sm cyan" href="/explorer.html?${new URLSearchParams({ table: W.imp.import.target_table, field: 'SOURCE_IMPORT_ID', q: r.import_id })}">Open in Database Explorer →</a>
           <a class="btn sm" href="/backups.html">Backups →</a></div></div>`;
         $('viewRecords').onclick = () => showRecords(r.import_id);
         $('importBtn').disabled = true;

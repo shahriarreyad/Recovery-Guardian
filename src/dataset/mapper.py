@@ -68,6 +68,21 @@ def _transform_for(table, target, sample_values):
     return "NONE"
 
 
+def _is_id_fk(table, target):
+    """A numeric foreign key that must contain existing Oracle ids (DEPT_ID is resolved
+    by name/code through the LOOKUP_DEPT transform instead, so it is not included)."""
+    spec = reg.TABLES[table]["columns"].get(target, {})
+    return bool(spec.get("fk")) and spec.get("type") == "int" and target != "DEPT_ID"
+
+
+def _fk_values_plausible(table, target, sample_values):
+    """Only suggest an id foreign key when the sample values are whole numbers."""
+    if not _is_id_fk(table, target):
+        return True
+    values = [str(v).strip() for v in sample_values if v is not None and str(v).strip() not in ("", "nan", "None")]
+    return all(v.isdigit() for v in values) if values else False
+
+
 def suggest(source_columns, table, samples=None):
     """Return [{source_column, target_column, transform, confidence, method}]."""
     samples = samples or {}
@@ -94,6 +109,12 @@ def suggest(source_columns, table, samples=None):
                 ratio = SequenceMatcher(None, n, norm_targets[t]).ratio()
                 if ratio >= FUZZY_THRESHOLD and ratio > conf:
                     best, conf, method = t, round(ratio * 0.85, 2), "fuzzy"
+        if best and not _fk_values_plausible(table, best, samples.get(src, [])):
+            # e.g. a file's "StudentID" = "E3-001" must never be mapped onto the Oracle STUDENT_ID key
+            best, conf, method = None, 0.0, None
+        elif best and _is_id_fk(table, best):
+            # whole numbers that may be Oracle IDs: suggest, but always ask the admin to confirm
+            conf, method = min(conf, 0.6), method + "+fk_review"
         if best:
             used.add(best)
             tr = _transform_for(table, best, samples.get(src, []))
@@ -107,6 +128,44 @@ def suggest(source_columns, table, samples=None):
             result.append({"source_column": src, "target_column": None, "transform": "NONE",
                            "confidence": 0.0, "method": "none", "is_user_modified": "N"})
     return result
+
+
+def target_fit(source_columns, tables, samples=None):
+    """Score how well a file fits each candidate target table (no database access).
+
+    For every table: how many file columns map to a real column (not just JSON extras),
+    which required columns would stay empty, and a short reason. Tables with no missing
+    required columns rank first, then by share of matched columns. The first entry is
+    the recommendation (recommended=True) when it can be imported at all.
+    """
+    total = max(1, len(source_columns))
+    out = []
+    for table in tables:
+        sugg = suggest(source_columns, table, samples)
+        matched = [m for m in sugg if m["target_column"] and m["target_column"] != "EXTRA_ATTRIBUTES"]
+        mapped = {m["target_column"] for m in matched}
+        required = [k for k, v in reg.TABLES[table]["columns"].items()
+                    if v["required"] and not v["readonly"] and v.get("default") is None]
+        missing = [c for c in required if c not in mapped]
+        extra = [m["source_column"] for m in sugg if m["target_column"] == "EXTRA_ATTRIBUTES"]
+        ignored = [m["source_column"] for m in sugg if not m["target_column"]]
+        score = round(len(matched) / total, 2)
+        if missing:
+            reason = "Missing required columns: " + ", ".join(missing)
+        else:
+            reason = f"{len(matched)} of {len(source_columns)} columns match"
+            if extra:
+                reason += f"; {len(extra)} kept as JSON extra attributes"
+            if ignored:
+                reason += f"; {len(ignored)} not imported"
+        out.append({"table": table, "label": reg.TABLES[table]["label"], "score": score,
+                    "matched": len(matched), "total_columns": len(source_columns),
+                    "missing_required": missing, "extra_columns": extra, "ignored_columns": ignored,
+                    "importable": not missing, "reason": reason})
+    out.sort(key=lambda r: (not r["importable"], -r["score"], len(r["missing_required"])))
+    for i, r in enumerate(out):
+        r["recommended"] = i == 0 and r["importable"] and r["matched"] > 0
+    return out
 
 
 def target_columns(table):

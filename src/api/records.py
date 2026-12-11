@@ -17,7 +17,8 @@ def meta():
 @login_required
 def list_rows(table):
     return ok(repository.list_rows(table, arg_int("page", 1, 1), arg_int("size", 20, 1, 100),
-                                   request.args.get("q"), request.args.get("sort"), request.args.get("order", "asc")))
+                                   request.args.get("q"), request.args.get("sort"), request.args.get("order", "asc"),
+                                   field=request.args.get("field") or None))
 
 
 @bp.get("/records/<table>/<int:pk>")

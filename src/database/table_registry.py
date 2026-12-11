@@ -186,6 +186,30 @@ def editable_columns(table):
     return [k for k, v in TABLES[table]["columns"].items() if not v["readonly"]]
 
 
+def search_columns(table):
+    """Text, enum and date columns matched by the Explorer search (LIKE).
+
+    The curated "search" list comes first; every other text/enum/date column
+    is added so e.g. phone numbers, status and dates are searchable too.
+    """
+    cols = TABLES[table]["columns"]
+    out = [c for c in TABLES[table].get("search", []) if c in cols]
+    out += [k for k, v in cols.items() if v["type"] in ("str", "enum", "date") and k not in out]
+    return out
+
+
+def id_columns(table):
+    """Numeric identifier columns matched exactly when the query is a whole number:
+    the primary key, every foreign key and the import id."""
+    t = TABLES[table]
+    cols = t["columns"]
+    out = [t["pk"]]
+    out += [k for k, v in cols.items() if v.get("fk") and k not in out]
+    if "SOURCE_IMPORT_ID" in cols:
+        out.append("SOURCE_IMPORT_ID")
+    return out
+
+
 def public_metadata():
     """Metadata safe to send to the browser (used to build forms)."""
     out = []
@@ -194,6 +218,8 @@ def public_metadata():
         out.append({
             "name": name, "label": t["label"], "pk": t["pk"], "display": t["display"],
             "allow_create": t.get("allow_create", True),
+            "search_columns": search_columns(name),
+            "id_columns": id_columns(name),
             "columns": [{"name": k, **{kk: vv for kk, vv in v.items()}} for k, v in t["columns"].items()],
         })
     return out

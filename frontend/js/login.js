@@ -21,6 +21,12 @@
     }
   }
 
+  document.getElementById('useDemo').addEventListener('click', () => {
+    document.getElementById('username').value = document.getElementById('demoUser').textContent.trim();
+    document.getElementById('password').value = document.getElementById('demoPass').textContent.trim();
+    document.getElementById('loginBtn').focus();
+  });
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errBox.hidden = true;

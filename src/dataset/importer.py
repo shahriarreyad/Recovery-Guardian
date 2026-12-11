@@ -99,11 +99,14 @@ def get_preview(file_id):
     f = _file(file_id)
     df = _load_df(f)
     prof = preview.profile(df)
+    samples = {c: df[c].head(20).tolist() for c in df.columns}
     return {"file": {"file_id": f["file_id"], "original_filename": f["original_filename"],
                      "source_name": f["source_name"], "file_size_bytes": f["file_size_bytes"],
                      "detected_type": f["detected_type"], "encoding": f["encoding"], "delimiter": f["delimiter"],
                      "sheet_name": f["sheet_name"], "sha256": f["sha256"], "uploaded_at": f["uploaded_at"]},
-            "profile": prof}
+            "profile": prof,
+            # Which Oracle table this file fits best, so a performance dataset is not imported into STUDENTS.
+            "target_fit": mapper.target_fit(list(df.columns), IMPORT_TARGETS, samples)}
 
 
 def delete_file(file_id, user):

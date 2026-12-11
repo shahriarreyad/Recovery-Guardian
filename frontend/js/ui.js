@@ -127,16 +127,22 @@
       });
     },
 
-    /* columns: [{key, label, render?(row), cls?, sort?}] */
+    /* columns: [{key, label, render?(row), cls?, sort?, width?, tip?(row)}]
+       opts: {empty, emptyHtml, sort, tableCls}. width (e.g. "8%") adds a <colgroup>;
+       tip(row) sets the cell tooltip (full value when the cell is truncated). */
     table(columns, rows, opts = {}) {
-      if (!rows || !rows.length) return `<div class="empty">${esc(opts.empty || 'No records found.')}</div>`;
+      if (!rows || !rows.length) return opts.emptyHtml || `<div class="empty">${esc(opts.empty || 'No records found.')}</div>`;
+      const cols = columns.some((c) => c.width)
+        ? `<colgroup>${columns.map((c) => `<col${c.width ? ` style="width:${esc(c.width)}"` : ''}>`).join('')}</colgroup>` : '';
       const head = columns.map((c) => {
         const arrow = opts.sort && opts.sort.key === c.key ? (opts.sort.order === 'desc' ? ' ▼' : ' ▲') : '';
-        return `<th class="${c.cls || ''} ${c.sort ? 'sortable' : ''}" data-key="${esc(c.key)}">${esc(c.label)}${arrow}</th>`;
+        return `<th class="${c.cls || ''} ${c.sort ? 'sortable' : ''}" data-key="${esc(c.key)}" title="${esc(c.label)}">${esc(c.label)}${arrow}</th>`;
       }).join('');
-      const body = rows.map((r, i) => `<tr data-i="${i}">${columns.map((c) =>
-        `<td class="${c.cls || ''}">${c.render ? c.render(r) : esc(r[c.key] === null || r[c.key] === undefined ? '' : r[c.key])}</td>`).join('')}</tr>`).join('');
-      return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+      const body = rows.map((r, i) => `<tr data-i="${i}">${columns.map((c) => {
+        const tip = c.tip ? c.tip(r) : '';
+        return `<td class="${c.cls || ''}"${tip ? ` title="${esc(tip)}"` : ''}>${c.render ? c.render(r) : esc(r[c.key] === null || r[c.key] === undefined ? '' : r[c.key])}</td>`;
+      }).join('')}</tr>`).join('');
+      return `<div class="table-wrap"><table class="${esc(opts.tableCls || '')}">${cols}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
     },
 
     pager(el, { page, size, total }, onPage) {

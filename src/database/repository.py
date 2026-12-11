@@ -15,7 +15,73 @@ def _jsonify_row(table, row):
     return {k.upper(): reg.to_json_value(v) for k, v in row.items()}
 
 
-def list_rows(table, page=1, size=20, q=None, sort=None, order="asc", import_id=None):
+def _like_escape(text):
+    """Escape LIKE wildcards so a user typing % or _ searches for that character."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _field_clause(table, field, q):
+    """Search one chosen column: text/date -> contains, numbers -> exact value."""
+    cols = reg.get_table(table)[1]["columns"]
+    name = str(field).upper()
+    if name not in cols or cols[name]["type"] in ("json", "timestamp"):
+        raise AppError("VALIDATION_ERROR", f"Column '{field}' cannot be searched.", 422)
+    typ = cols[name]["type"]
+    if typ in ("int", "float"):
+        try:
+            num = int(q) if typ == "int" else float(q)
+        except ValueError:
+            raise AppError("VALIDATION_ERROR", f"Enter a number to search {name}.", 422)
+        return f"{name} = :qv", {"qv": num}
+    params = {"q": f"%{_like_escape(q.upper())}%"}
+    if typ == "date":
+        return f"TO_CHAR({name}, 'YYYY-MM-DD') LIKE :q ESCAPE '\\'", params
+    return f"UPPER({name}) LIKE :q ESCAPE '\\'", params
+
+
+def search_clause(table, q, field=None):
+    """Build a case-insensitive search over every searchable column of a table.
+
+    Returns (sql, params) or (None, {}) for an empty query. With field set,
+    only that column is searched (see _field_clause).
+    * text / enum columns  -> UPPER(col) LIKE '%Q%'
+    * date columns         -> TO_CHAR(col, 'YYYY-MM-DD') LIKE '%Q%'  (e.g. "2001-03")
+    * whole number query   -> also equals the primary key, foreign keys and the import id
+    * decimal number query -> also equals decimal columns (e.g. CGPA 3.64)
+    Column names come only from the registry; the query text is always a bind variable.
+    """
+    q = str(q or "").strip()[:100]
+    if not q:
+        return None, {}
+    if field:
+        return _field_clause(table, field, q)
+    spec = reg.get_table(table)[1]
+    cols = spec["columns"]
+    params = {"q": f"%{_like_escape(q.upper())}%"}
+    parts = []
+    for name in reg.search_columns(table):
+        if cols[name]["type"] == "date":
+            parts.append(f"TO_CHAR({name}, 'YYYY-MM-DD') LIKE :q ESCAPE '\\'")
+        else:
+            parts.append(f"UPPER({name}) LIKE :q ESCAPE '\\'")
+    if q.isdigit() and len(q) <= 12:
+        params["qid"] = int(q)
+        for name in reg.id_columns(table):
+            parts.append(f"{name} = :qid")
+    else:
+        try:
+            num = float(q)
+        except ValueError:
+            num = None
+        if num is not None and "." in q:
+            params["qnum"] = num
+            for name, spec_col in cols.items():
+                if spec_col["type"] == "float":
+                    parts.append(f"{name} = :qnum")
+    return "(" + " OR ".join(parts) + ")", params
+
+
+def list_rows(table, page=1, size=20, q=None, sort=None, order="asc", import_id=None, field=None):
     table, meta = reg.get_table(table)
     page = max(1, int(page or 1))
     size = max(1, min(MAX_PAGE_SIZE, int(size or 20)))
@@ -26,14 +92,10 @@ def list_rows(table, page=1, size=20, q=None, sort=None, order="asc", import_id=
     direction = "DESC" if str(order).lower() == "desc" else "ASC"
 
     where, params = [], {}
-    if q:
-        q = str(q).strip()[:100]
-        parts = [f"UPPER({col}) LIKE :q" for col in meta["search"]]
-        params["q"] = f"%{q.upper()}%"
-        if q.isdigit():
-            parts.append(f"{meta['pk']} = :qid")
-            params["qid"] = int(q)
-        where.append("(" + " OR ".join(parts) + ")")
+    clause, qparams = search_clause(table, q, field)
+    if clause:
+        where.append(clause)
+        params.update(qparams)
     if import_id is not None:
         where.append("source_import_id = :imp")
         params["imp"] = int(import_id)
@@ -47,6 +109,7 @@ def list_rows(table, page=1, size=20, q=None, sort=None, order="asc", import_id=
         f"OFFSET :off ROWS FETCH NEXT :lim ROWS ONLY", params_page)
     return {
         "table": table, "page": page, "size": size, "total": int(total or 0),
+        "q": (str(q).strip()[:100] if q else ""),
         "rows": [_jsonify_row(table, r) for r in rows],
     }
 

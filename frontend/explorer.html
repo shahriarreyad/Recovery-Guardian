@@ -15,9 +15,17 @@
     <section class="content">
       <div class="tabs" id="tableTabs"></div>
       <div class="card">
-        <div class="card-head">
-          <div class="inline">
-            <div class="field"><label for="search">Search</label><input id="search" placeholder="Name, code, email, ID…" style="min-width:260px"></div>
+        <div class="card-head explorer-bar">
+          <div class="inline explorer-filters">
+            <div class="field search-field">
+              <label for="search">Search</label>
+              <div class="search-box">
+                <span class="search-ico" aria-hidden="true">⌕</span>
+                <input id="search" type="search" placeholder="Search records..." autocomplete="off" aria-describedby="searchHint">
+                <button class="search-clear" id="clearSearch" type="button" aria-label="Clear search" title="Clear search" hidden>×</button>
+              </div>
+            </div>
+            <div class="field"><label for="searchField">Search in</label><select id="searchField"></select></div>
             <div class="field"><label for="pageSize">Rows</label>
               <select id="pageSize"><option>10</option><option selected>20</option><option>50</option><option>100</option></select></div>
           </div>
@@ -26,6 +34,7 @@
             <button class="btn primary" id="addBtn" data-role="DBA">+ Add record</button>
           </div>
         </div>
+        <div class="search-hint muted" id="searchHint"></div>
         <div id="tableArea"></div>
         <div id="pager"></div>
       </div>

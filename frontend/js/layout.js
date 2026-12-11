@@ -23,7 +23,7 @@
     sidebar.innerHTML = `<div class="brand"><div class="brand-logo">RG</div>
       <div class="brand-name">Recovery Guardian<small>Oracle AI · Backup & Recovery</small></div></div>
       ${NAV.map(([group, items]) => `<div class="nav-group">${group}</div><nav class="nav">${items.map(([id, label, ico]) =>
-        `<a href="/${id}.html" class="${id === page ? 'active' : ''}"><span class="ico">${ico}</span>${label}</a>`).join('')}</nav>`).join('')}`;
+        `<a href="/${id}.html" class="${id === page ? 'active' : ''}" title="${label}" aria-label="${label}"><span class="ico" aria-hidden="true">${ico}</span>${label}</a>`).join('')}</nav>`).join('')}`;
 
     const top = document.getElementById('topbar');
     top.innerHTML = `<button class="btn ghost menu-btn" id="menuBtn" aria-label="Menu">☰</button>

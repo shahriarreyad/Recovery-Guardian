@@ -9,6 +9,9 @@
 .dropzone.drag { border-color: var(--cyan); background: rgba(34, 211, 238, .05); }
 .dropzone input[type=file] { max-width: 360px; margin: 10px auto 0; }
 .map-table select { min-width: 170px; }
+.map-table select[data-f=target] { min-width: 230px; }
+.map-arrow { color: var(--cyan); font-weight: 700; }
+.map-note { font-size: .8rem; }
 .conf { font-variant-numeric: tabular-nums; }
 .conf.high { color: #6ee7b7; } .conf.mid { color: #fcd34d; } .conf.low { color: #fca5a5; }
 .req-list { display: flex; flex-wrap: wrap; gap: 6px; }

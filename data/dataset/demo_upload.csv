@@ -1,0 +1,16 @@
+StudentID,Age,Gender,StudyTimeWeekly,Absences,Attendance,GPA,GradeClass,ParentalSupport,Extracurricular
+DEMO001,18,Male,12.5,3,92.4,3.65,A,4,Yes
+DEMO002,19,Female,8.0,7,85.1,3.10,B,3,No
+DEMO003,20,Male,15.2,1,97.8,3.92,A,4,Yes
+DEMO004,18,Female,5.5,12,74.3,2.45,C,2,No
+DEMO005,21,Male,10.0,4,88.6,3.30,B,3,Yes
+DEMO006,19,Female,18.7,0,99.1,4.00,A,4,Yes
+DEMO007,22,Male,3.2,18,61.5,1.85,D,1,No
+DEMO008,20,Female,9.8,5,86.9,3.20,B,3,No
+DEMO009,18,Male,14.1,2,94.2,3.75,A,4,Yes
+DEMO010,19,Female,7.4,9,80.0,2.80,C,2,Yes
+DEMO011,21,Male,11.3,6,87.5,3.40,B,3,No
+DEMO012,20,Female,16.0,1,96.3,3.85,A,4,Yes
+DEMO013,3,Male,10.0,4,88.0,3.20,B,3,No
+DEMO014,19,Female,9.0,6,84.0,6.50,B,2,No
+DEMO015,18,Male,13.6,3,91.7,3.55,A,4,Yes
