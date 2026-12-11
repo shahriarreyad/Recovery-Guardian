@@ -1,0 +1,9 @@
+# Render: free static site for the online demo (no server, no database, no card).
+# Dashboard: New > Static Site > this repo, branch demo-site, publish directory "frontend".
+# Static sites are always free on Render (there is no paid plan to pick).
+services:
+  - type: web
+    name: recovery-guardian-demo
+    runtime: static
+    buildCommand: echo "Static demo - nothing to build"
+    staticPublishPath: ./frontend
