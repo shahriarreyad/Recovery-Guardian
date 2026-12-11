@@ -6,6 +6,17 @@ Database Management System course project (Section Re_A) - Department of CSE, Da
 Team: Rahat Shahriar Reyad (232-15-691), Anirban Roy Chowdhury Protik (232-15-816).
 Course teacher: Md. Hasanuzzaman Dipu, Assistant Professor.
 
+## 🌐 Live Demo
+**[https://recovery-guardian.onrender.com](https://recovery-guardian.onrender.com)**
+
+Login: `shahriarreyad` / `11111111` (or click **Fill in demo login** on the sign-in page).
+
+The online version runs in **Demo Mode**: a free static site on Render that uses sample data from
+`data/seed_small.sql`, with no live Oracle database behind it. You can browse every page: dashboard,
+Explorer, backups, recovery preview, alerts, audit log, AI assistant and dataset preview. Actions that
+change data (backup, restore, import) are disabled and say so. To use the full system with Oracle,
+run it locally (see *Run Live Demo* below). Details: [docs/DEMO_DEPLOY.md](https://github.com/shahriarreyad/Recovery-Guardian/blob/demo-site/docs/DEMO_DEPLOY.md).
+
 ## Project Overview
 A web-based backup and recovery manager for an Oracle university database. It takes read-consistent
 snapshot backups with SHA-256 integrity checks, tracks every data change with triggers, detects mass
