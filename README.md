@@ -1,10 +1,27 @@
 # Oracle AI Recovery Guardian
 
+## 🌐 [**Live Demo → recovery-guardian.onrender.com**](https://recovery-guardian.onrender.com)
+
+[![Live Demo](https://img.shields.io/badge/LIVE%20DEMO-Open%20website-brightgreen?style=for-the-badge&logo=render)](https://recovery-guardian.onrender.com)
+
+> Login: `shahriarreyad` / `11111111`. Runs on sample data (Demo Mode); changes are disabled.
+
 **An Intelligent Database Backup, Anomaly Detection and Snapshot-Based Recovery Management System
 (with an optional Oracle RMAN Point-in-Time Recovery extension).**
 Database Management System course project (Section Re_A) - Department of CSE, Daffodil International University.
 Team: Rahat Shahriar Reyad (232-15-691), Anirban Roy Chowdhury Protik (232-15-816).
 Course teacher: Md. Hasanuzzaman Dipu, Assistant Professor.
+
+## 🌐 Live Demo
+**[https://recovery-guardian.onrender.com](https://recovery-guardian.onrender.com)**
+
+Login: `shahriarreyad` / `11111111` (or click **Fill in demo login** on the sign-in page).
+
+The online version runs in **Demo Mode**: a free static site on Render that uses sample data from
+`data/seed_small.sql`, with no live Oracle database behind it. You can browse every page: dashboard,
+Explorer, backups, recovery preview, alerts, audit log, AI assistant and dataset preview. Actions that
+change data (backup, restore, import) are disabled and say so. To use the full system with Oracle,
+run it locally (see *Run Live Demo* below). Details: [docs/DEMO_DEPLOY.md](https://github.com/shahriarreyad/Recovery-Guardian/blob/demo-site/docs/DEMO_DEPLOY.md).
 
 ## Project Overview
 A web-based backup and recovery manager for an Oracle university database. It takes read-consistent
