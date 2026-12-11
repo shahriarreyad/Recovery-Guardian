@@ -1,5 +1,11 @@
 # Oracle AI Recovery Guardian
 
+## 🌐 [**Live Demo → recovery-guardian.onrender.com**](https://recovery-guardian.onrender.com)
+
+[![Live Demo](https://img.shields.io/badge/LIVE%20DEMO-Open%20website-brightgreen?style=for-the-badge&logo=render)](https://recovery-guardian.onrender.com)
+
+> Login: `shahriarreyad` / `11111111`. Runs on sample data (Demo Mode); changes are disabled.
+
 **An Intelligent Database Backup, Anomaly Detection and Snapshot-Based Recovery Management System
 (with an optional Oracle RMAN Point-in-Time Recovery extension).**
 Database Management System course project (Section Re_A) - Department of CSE, Daffodil International University.
